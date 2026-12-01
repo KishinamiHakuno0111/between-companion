@@ -6,7 +6,7 @@ import {createProactive,proactiveDefaults,validateProactive,quietNow} from '../p
 function fixture(t){
   const store=createStore();let clock=new Date('2026-11-17T10:00:00+08:00').getTime();
   const settings=store.settings();settings.api={...settings.api,apiKey:'mock-only',model:'mock'};settings.proactive={...proactiveDefaults,quietEnabled:false};store.saveSettings(settings);
-  const c={id:'a',name:'甲',persona:'甲角色私有人设',proactiveEnabled:true};store.saveCharacter(c);store.saveCharacter({id:'b',name:'乙',persona:'乙私有秘密',proactiveEnabled:true});
+  const c={id:'a',name:'甲',persona:'甲角色私有人设',examples:'可不是嘛。',proactiveEnabled:true};store.saveCharacter(c);store.saveCharacter({id:'b',name:'乙',persona:'乙私有秘密',proactiveEnabled:true});
   const responses=[],requests=[],notifications=[];
   let responder;
   const engine=createProactive({store,now:()=>clock,random:()=>0,makeProvider:()=>({complete:async input=>{requests.push(input);return responder?responder(input):JSON.stringify(responses.shift()||{send:true,content:'刚才的事情，想接着听你说。'});}}),onMessage:(c,m)=>notifications.push({c,m})});
@@ -32,7 +32,7 @@ test('热聊停顿接话一次，未回复不追加；不伪造用户，不串�
   f.responses.push({conversation:'open',events:[]});await f.engine.plan(f.c,u,a);
   assert.equal(f.engine.candidate(f.c).kind,'continuation');await f.engine.tick();
   assert.equal(f.notifications.length,1);assert.equal(f.store.messages('a').filter(m=>m.role==='user').length,2);
-  const prompt=JSON.stringify(f.requests.at(-1));assert.equal(prompt.split('甲角色私有人设').length-1,1);assert.ok(!prompt.includes('乙私有秘密'));
+  const prompt=JSON.stringify(f.requests.at(-1));assert.equal(prompt.split('甲角色私有人设').length-1,1);assert.ok(!prompt.includes('乙私有秘密'));assert.equal(prompt.split('可不是嘛。').length-1,1);
   f.advance(12*3600000);await f.engine.tick();assert.equal(f.notifications.length,1);
 });
 

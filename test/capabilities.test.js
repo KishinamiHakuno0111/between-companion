@@ -34,8 +34,10 @@ test('流式工具事件、思考分步、来源、签名多轮回传；辅助�
   assert.deepEqual(bodies[0].tools,[{type:'deepseek_web_search'},{type:'deepseek_read_url'}]);
   const history=[{role:'assistant',content:result.content,_provider:result.metadata.providerResponse},{role:'user',content:'继续问'}];
   await provider({...config,webSearch:false,readUrl:false,thinking:false}).stream(history,()=>{});
-  assert.equal(bodies[1].tools,undefined);assert.equal(bodies[1].thinking.type,'disabled');assert.deepEqual(bodies[1].messages[0].server_tool_calls,calls);assert.ok(!('_provider' in bodies[1].messages[0]));
-  await provider(config).complete(history);assert.equal(bodies[2].tools,undefined);assert.equal(bodies[2].messages[0].server_tool_calls,undefined);
+  assert.equal(bodies[1].tools,undefined);assert.equal(bodies[1].thinking.type,'disabled');
+  assert.deepEqual(bodies[1].messages.map(m=>m.role),['user','assistant','user']);
+  assert.deepEqual(bodies[1].messages[1].server_tool_calls,calls);assert.ok(!('_provider' in bodies[1].messages[1]));
+  await provider(config).complete(history);assert.equal(bodies[2].tools,undefined);assert.equal(bodies[2].messages[1].server_tool_calls,undefined);
   await provider({...config,provider:'openai'}).stream(history,()=>{});assert.equal(bodies[3].tools,undefined);assert.equal(bodies[3].thinking,undefined);assert.equal(bodies[3].messages[0].server_tool_calls,undefined);
 });
 

@@ -5,12 +5,18 @@ export function citedText(message) {
   list.forEach((c,i)=>{if(url(c.url)&&Number.isInteger(c.end)&&c.end>0&&c.end<=points.length){const items=ends.get(c.end)||[];items.push(`<a class="citation" href="${esc(url(c.url))}" target="_blank" rel="noopener noreferrer" title="${esc(c.title)}" aria-label="来源 ${i+1}：${esc(c.title)}">[${i+1}]</a>`);ends.set(c.end,items);}});
   let out='';points.forEach((c,i)=>{out+=esc(c);if(ends.has(i+1))out+=ends.get(i+1).join('');});return out;
 }
-export const speechControl=active=>active?'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none"/><rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" stroke="none"/></svg>':'朗读';
-export function replyExtras(m,{speaking=false}={}) {
+export const speechControl=active=>active?'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none"/><rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" stroke="none"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></svg>';
+export function replySpeaker(m,speaking=false,part=null) {
+  if(m.role!=='assistant'||!m.content?.trim())return '';
+  const label=speaking?'停止朗读':'朗读';
+  return `<button type="button" class="inline-speaker" data-speak-reply="${esc(m.id)}" ${part===null?'':`data-speech-part="${part}"`} aria-label="${label}" title="${label}" aria-pressed="${speaking}">${speechControl(speaking)}</button>`;
+}
+export function replyExtras(m) {
   if(m.role!=='assistant')return '';
   const meta=m.metadata||{},reason=meta.reasoning||meta.providerResponse?.reasoning_content;
   const sources=(list,label)=>list?.length?`<details class="sources"><summary>${label} · ${list.length}</summary><ol>${list.filter(c=>url(c.url)).map(c=>`<li><a href="${esc(url(c.url))}" target="_blank" rel="noopener noreferrer">${esc(c.title||c.url)}</a><small>${esc(new URL(c.url).hostname)}</small></li>`).join('')}</ol></details>`:'';
-  return `<div class="reply-extras">${reason?`<details class="reasoning"><summary>思考过程</summary><div>${esc(reason)}</div></details>`:''}${sources(meta.citations,'引用来源')}${sources(meta.consulted,'查阅网页')}<div class="reply-actions"><button data-copy-reply="${esc(m.id)}">复制</button><button data-speak-reply="${esc(m.id)}" aria-label="${speaking?'停止朗读':'朗读'}" title="${speaking?'停止朗读':'朗读'}" aria-pressed="${speaking}">${speechControl(speaking)}</button></div></div>`;
+  if (!reason && !meta.citations?.length && !meta.consulted?.length) return '';
+  return `<div class="reply-extras">${reason?`<details class="reasoning"><summary>思考过程</summary><div>${esc(reason)}</div></details>`:''}${sources(meta.citations,'引用来源')}${sources(meta.consulted,'查阅网页')}</div>`;
 }
 export function wavFromSamples(parts,rate){
   const length=parts.reduce((n,p)=>n+p.length,0),source=new Float32Array(length);let cursor=0;for(const part of parts){source.set(part,cursor);cursor+=part.length;}

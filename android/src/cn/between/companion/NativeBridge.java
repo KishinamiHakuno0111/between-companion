@@ -42,7 +42,7 @@ public class NativeBridge {
     @JavascriptInterface public String sha256(String value){try{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(utf8(value));StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format("%02x",b&255));return out.toString();}catch(Exception error){throw new IllegalStateException(error);}}
     private Cursor query(String sql,String[] params){
         Cursor cursor=database.rawQuery(sql,params);
-        if((sql.toLowerCase(Locale.ROOT).contains("attachments")||sql.toLowerCase(Locale.ROOT).contains("messages"))&&cursor instanceof AbstractWindowedCursor)((AbstractWindowedCursor)cursor).setWindow(new CursorWindow("between-content",32L*1024*1024));
+        if((sql.toLowerCase(Locale.ROOT).contains("comfy_workflow")||sql.toLowerCase(Locale.ROOT).contains("media_assets")||sql.toLowerCase(Locale.ROOT).contains("attachments")||sql.toLowerCase(Locale.ROOT).contains("messages"))&&cursor instanceof AbstractWindowedCursor)((AbstractWindowedCursor)cursor).setWindow(new CursorWindow("between-content",32L*1024*1024));
         return cursor;
     }
         @JavascriptInterface public synchronized String sql(String mode,String sql,String args){

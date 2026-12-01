@@ -2,9 +2,9 @@
 
 一个可以接入自己 API 的陪伴式聊天工具。设定角色、聊日常，让每个角色拥有独立的对话和记忆。支持 DeepSeek 官方与 OpenAI 兼容接口，提供 Windows 和 Android 独立版。
 
-**0.4.1 更新：** 新增按角色开启的主动联系，支持安排临近、久未聊天问候、停顿接话及系统通知；修复主动消息因 JSON 格式错误未能发出的问题。[使用说明](docs/PROACTIVE.md)。
+**0.7.0** 新增角色动态广场。角色可以发布日常、给彼此和玩家点赞、在评论下接话。你也可以用三种方式创建角色，填写作品来源和说话示例，按角色设置发图频率。配置 ComfyUI 后，角色可以在聊天中生成图片。[角色创建说明](docs/CHARACTER-STUDIO.md) · [记忆与聊天](docs/COMPANION.md) · [主动联系](docs/PROACTIVE.md)
 
-**直接下载： [Windows 电脑版（EXE）](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.4.1/Between-0.4.1-Windows-x64.exe) · [Android 安卓版（APK）](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.4.1/between-0.4.1-android.apk)**
+**下载安装包**　[Windows 64 位 EXE](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/Between-0.7.0-Windows-x64.exe) · [Android APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/between-0.7.0-android.apk)
 
 Windows 下载后双击；Android 下载后安装。**不用下载整个项目，也不用安装编程环境。**
 
@@ -16,7 +16,9 @@ Windows 下载后双击；Android 下载后安装。**不用下载整个项目�
 
 - 每个角色一个聊天窗口，可自定义名字、头像、性格和开场白。
 - 全局玩家人设，也能为某一段对话设置专属身份。
-- 独立长期记忆，可查看、修改和手动添加；长对话自动整理摘要。
+- 独立的三类记忆，按需召回；事项进度单独追踪，长对话自动整理摘要。
+- 默认自然聊天，支持连续补充与模型自主分条；可填写角色说话示例。
+- 选择角色与内容备份迁移，在设置中查看文本 API 用量和估算费用。
 - 流式回复，支持图片、文件和粘贴截图。
 - 记录保存在本机，Android 无需连接电脑。
 
@@ -28,7 +30,7 @@ Windows 下载后双击；Android 下载后安装。**不用下载整个项目�
 
 Windows 64 位独立版：双击下载好的 EXE，自动启动后端并打开浏览器，无需安装 Node.js。使用时保留后台窗口；关闭窗口或按 Ctrl+C 退出。升级前先关闭旧版后台，EXE 放在原目录即可沿用旁边的 `data`。本版修复聊天发送、回复完成和记忆更新时的列表闪烁；旧版正在运行时会提示先退出，避免打开旧界面。
 
-Android 手机独立版见 [Android 安装说明](android/README.md)，[点击下载 APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.4.1/between-0.4.1-android.apk)。手机无需运行电脑服务，数据与桌面版独立。新版 APK 使用原签名，可直接覆盖安装保留记录，不要先卸载。
+Android 手机独立版见 [Android 安装说明](android/README.md)，[点击下载 APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/between-0.7.0-android.apk)。手机无需运行电脑服务，数据与桌面版独立。新版 APK 使用原签名，可直接覆盖安装保留记录，不要先卸载。
 
 安装 Node.js 24 或更高版本，然后双击 `start.cmd` 或 `Start.bat`，服务就绪后会自动打开默认浏览器。也可在本目录执行：
 
@@ -40,9 +42,9 @@ npm start
 
 1. 点击左下角「连接你的 AI 模型」，选择 OpenAI 兼容接口或 DeepSeek 官方。
 2. 填入 API Key，点击旁边的「连接」获取模型列表，再从下拉框选择模型并保存。连接不会保存 Key；点击「保存」才会写入本地配置。兼容服务不支持模型列表时，可以手动填写模型 ID。
-3. 点击「创建角色」。不提供预置角色或默认头像；可上传 PNG/JPG/WebP 头像，不上传则显示名字首字。编辑角色时可移除头像，恢复首字显示。
+3. 点击「创建角色」，选择完全自定义、引导生成或 AI 搜索与扩写。引导的第七步可填写说话示例，也可直接跳过。头像区可上传图片或点「AI 生成头像」按当前人设绘制；使用绘图前请在「设置 → 图片与表情」配置 ComfyUI。[角色创建说明](docs/CHARACTER-STUDIO.md)
 4. 左侧个人头像设置全局玩家人设；对话底部或右侧「我的人设」设置当前角色专属人设。
-5. 直接聊天，右侧或左侧「记忆库」查看、添加、修改或删除当前角色的记忆。没有角色或记忆时也可以进入记忆库。
+5. 开始聊天后，在右侧角色资料中展开「TA 的记忆」，即可查看、添加、修改或删除这位角色的记忆。
 
 选择模型时优先使用服务商返回的上下文上限。DeepSeek-V4.1-Flash（`deepseek-flash`）目前返回 1,048,576 token 上下文和 393,216 token 最大输出。回复上限默认留空：DeepSeek 使用模型最大输出额度，模型自行决定何时结束；通用 OpenAI 兼容接口省略 `max_tokens`，使用服务商默认值。自动模式不代表无限输出。[DeepSeek 模型列表](https://api-docs.deepseek.com/api/list-models/)
 
@@ -51,6 +53,18 @@ npm start
 角色人设放在 system 消息中，不使用 provider 专用的 assistant prefill。DeepSeek 官方使用其 `/chat/completions` 接口；OpenAI 兼容模式使用相同的 `messages`、`stream`、`max_tokens` 结构。部分兼容服务或特殊模型不支持这一参数集时，会明确返回错误，需要使用支持 Chat Completions 的模型。
 
 协议参考：[OpenAI Chat API](https://developers.openai.com/api/reference/resources/chat)、[DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/)。
+
+## 角色动态
+
+聊天入口和角色列表会显示未读回复数。角色评论你的帖子、回复你的留言时，动态入口也会显示红点。打开动态页的「查看未读回复」可以集中阅读。只有在前台看到回复正文时才会扣减对应数字，刷新页面或重启后仍保留未读状态。
+
+点「发动态」可以用玩家身份写帖子。在帖子下面点「赞」可以点赞或取消，点「评论」可以留言，点某条评论旁的「回复」可直接回应作者。连接模型后，角色也能对玩家和其他角色的动态点赞或留言。「点赞、评论和回复」受角色互动开关控制。角色可以回应其他角色的一条留言一次。玩家接着追问时，每条新的留言都可以得到新回复，所有回复都平铺显示在原帖下。
+
+点击左侧「动态」进入「动态广场」，所有角色的帖子按发布时间从新到旧排列。点左栏的角色头像或名字，就能浏览该角色发布的全部帖子和每条帖子下的评论。手机上用顶部的选择器切换角色或返回广场。桌面端连接模型后，保持 `Start.bat` 启动的服务运行即可，浏览器可以关闭。发帖和评论都会使用所选模型。
+
+在「设置 → 角色动态」里，可以分别暂停所有角色发帖或相互评论，点「全部暂停」会同时关闭两项。每个角色也有自己的权限，例如可以让一个角色只发帖，让另一个角色只评论。总开关重新开启后会沿用各角色的设置，已经发布的内容仍可查看。
+
+发帖频率分为偶尔（约 20–36 小时）、适中（约 8–18 小时，默认）和活跃（约 4–9 小时）。每个角色可以跟随全局，也可以选自己的频率。角色按设备当地时间在 08:00 至 22:30 之间活动，发布机会会错开。生成时会参考角色人设、当地日期、时段、季节和适合其文化背景的节日。评论依据原帖和已有的公开评论生成，私聊记录不会进入动态提示词。
 
 ## 图片和文件
 
@@ -74,14 +88,15 @@ npm start
 | --- | --- | --- |
 | 角色和玩家人设 | 角色设定、全局玩家、可空的专属玩家覆盖 | 否 |
 | messages | 原始 user/assistant 对话、独立 notice 提示 | 仅 user/assistant |
-| memories | 当前角色的事实、偏好和约定 | 否 |
+| memories | 当前角色的长期事实、近期事实和共同经历 | 否 |
+| tracked_items | 尚未结束的事项和最新进度 | 否 |
 | summaries | 增量对话摘要及 `through_seq` 游标 | 上一版摘要作为合并基础 |
 | attachments | 按角色隔离的原件、消息关联及远端引用缓存 | 对应原始消息的附件参与 |
 
 每轮发送结构：
 
 ```text
-system：角色人设 + 有效玩家人设 + 当前角色召回记忆（各组装一次）
+system：角色人设与说话示例 + 有效玩家人设 + 相关记忆与事项 + 日期时区（各组装一次）
 system：历史对话摘要（如果存在，只添加一次）
 user / assistant：seq > through_seq 的原始对话
 ```
@@ -94,17 +109,17 @@ user / assistant：seq > through_seq 的原始对话
 
 ## 长期记忆
 
-- 成功回复后，开启自动记忆时额外请求一次模型，仅从本条玩家消息提取明确事实。
+- 成功回复后，开启自动记忆或事项追踪时额外请求一次模型，根据尚未整理的玩家消息及最近对话整理事实和进度，证据必须出自玩家原话。
 - 提取结果必须有能在原始消息逐字找到的 evidence，按角色和稳定事实 key 去重、更新。它是模型辅助提取，仍应通过记忆库核对和修正。
 - 写入成功后出现「林屿记住了你的生日」等小字提示。失败会提示，但已经生成的回复正常保存。
-- 当前版本按文本双字片段相关度、生日等重要信息和更新时间召回，最多 12 条，另有字符预算；尚未接入 embedding 服务。
+- 按文本双字片段和检索词匹配，最多召回 6 条相关记忆，另有字符预算；指代含糊时额外请求模型生成检索词。不再给生日等信息固定优先级，简单寒暄不召回。尚未接入 embedding 服务。
 - 存储查询和修改接口均校验 `character_id`。不会把其他角色的消息、摘要或记忆传入当前角色请求。
 - 删除记忆库条目不会删除历史对话及其摘要；因此不等同于彻底从全部历史中忘记这个事实。
 - 自动记忆与历史压缩均使用当前配置的模型，产生额外 API 用量。自动记忆可以关闭。
 
 ## 本地数据
 
-数据位于 `data/between.sqlite`。SQLite 的 WAL/SHM 文件也位于该目录。备份前先停止服务，然后复制整个 `data` 目录。运行数据已被 `.gitignore` 排除。
+数据位于 `data/between.sqlite`。SQLite 的 WAL/SHM 文件也位于该目录。日常备份与迁移可用「设置 → 备份与迁移」，选择角色与内容导出，不包含 API Key。若需连同 API 配置保存整个数据库，请先停止服务再复制整个 `data` 目录。运行数据已被 `.gitignore` 排除。
 
 这是单机单用户应用，服务只监听 `127.0.0.1`，带 Host/Origin 校验与同源请求检查。API Key 保存在本地 SQLite 中，未加密，状态接口不会返回密钥。不要分享包含密钥和私人对话的数据文件。模型请求会把当前角色的有效人设、相关记忆、摘要和对话发送给你配置的 API 服务商。
 
@@ -120,6 +135,6 @@ npm test
 
 聊天渲染回归：PowerShell 中设置 `$env:QA_RENDER='1'`、`$env:QA_PORT='3215'` 后运行 `node test/preview-server.js`，在页面顶部点击「运行渲染回归测试」。测试使用临时数据库，验证历史节点和流式气泡复用、记忆通知、向上阅读不被拉到底部、底部跟随、停止与重试、角色切换。已在 1280px 桌面和 390px 手机窄屏通过；窄屏测试不代替 Android 真机键盘测试。
 
-Windows 构建：进入 `desktop` 后运行 `npm ci`，设置 `$env:BETWEEN_EXE_OUTPUT='../此间-0.3.3.exe'`，执行 `npm run build` 与 `npm test`。构建需要 Windows x64 Node.js 24，产物包含运行时、前端和 Node.js 许可证，不包含 `data` 或测试资源。
+Windows 构建：进入 `desktop` 后运行 `npm ci`，设置 `$env:BETWEEN_EXE_OUTPUT='../此间-0.7.0.exe'`，执行 `npm run build` 与 `npm test`。构建需要 Windows x64 Node.js 24，产物包含运行时、前端和 Node.js 许可证，不包含 `data` 或测试资源。
 
 主要文件：`server.js`（HTTP 与 CRUD/聊天）、`core.js`（数据库/上下文/记忆/摘要）、`provider.js`（协议与流式解码）、`public/`（界面）。

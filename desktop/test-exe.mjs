@@ -44,10 +44,12 @@ try{
   const html=await(await fetch(url)).text();assert.ok(html.includes('此间'));assert.ok((await(await fetch(url+'/app.js')).text()).includes('attachmentHTML'));assert.ok((await(await fetch(url+'/style.css')).text()).includes('.composer'));
   assert.ok((await(await fetch(url+'/chat-features.js')).text()).includes('wavFromSamples'),'新版前端模块已内嵌');
   assert.ok((await(await fetch(url+'/proactive-ui.js')).text()).includes('startProactiveUI'),'主动联系界面模块已内嵌');
+  assert.ok((await(await fetch(url+'/companion-ui.js')).text()).includes('extraSettings'),'备份与费用模块已内嵌');
   const state=await call('/api/state');assert.equal(state.characters.length,0);assert.equal(state.settings.api.hasKey,false);
   const character=await call('/api/characters','POST',{name:'便携测试',persona:'自然地交流',avatar:''});
   await call(`/api/characters/${character.id}/memories`,'POST',{title:'偏好',content:'喜欢红茶',category:'喜好'});
   await call('/api/settings','PUT',{api:{...state.settings.api,provider:'openai',model:'local-test',baseUrl:`http://127.0.0.1:${upstream.address().port}/v1`,apiKey:'temporary-test-key',autoMemory:false}});
+  await call('/api/preferences','PUT',{trackProgress:false,relationshipUpdates:false});
   const response=await fetch(url+`/api/characters/${character.id}/chat`,{method:'POST',headers:{'Content-Type':'application/json','X-Companion':'1'},body:JSON.stringify({content:'打包后也能聊天吗？'})});
   const events=(await response.text()).trim().split('\n').map(JSON.parse);assert.equal(events.at(-1).type,'done');assert.ok(events.some(e=>e.type==='reply'&&e.message.content.includes('独立程序')));
   await call('/api/proactive/settings','PUT',{idleMinHours:8,idleMaxHours:12,quietStart:'23:00',quietEnd:'07:00'});

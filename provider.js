@@ -29,6 +29,67 @@ export async function* readSSE(body) {
   const tail=line(''); if(tail) yield tail;
 }
 
+function estimatedInputTokens(messages){
+  let imageTokens=0;
+  const text=JSON.stringify(messages,(_key,value)=>{
+    if(value?.type!=='image_url')return value;
+    imageTokens+=value._estimatedTokens??1024;
+    return {type:'image_url'};
+  });
+  return Math.ceil(text.length/2)+imageTokens;
+}
+
+function rejectsImageInput(detail){
+  const patterns=[
+    /(?:image(?:_url| inputs?| content| modality|s)?|vision|multimodal)(?:\s+(?:is|are|input|content|type|currently|modality))*\s+(?:not supported|unsupported|not enabled|not allowed|not available)/i,
+    /(?:does not|doesn't|cannot|can't)\s+(?:support|accept|process)(?: any)?\s+(?:image|vision|multimodal)/i,
+    /(?:unsupported (?:input )?modality|unsupported content (?:part )?type)[^.\n]{0,30}image|image_url[^.\n]{0,40}only supported by/i,
+    /only (?:supports?|accepts?) text|content[^.\n]{0,70}(?:must be (?:a )?string|expected (?:a )?string)/i,
+    /no endpoints found that support image input|不支持(?:图像|图片|视觉|多模态)|仅支持(?:纯)?文本/i,
+  ];
+  return patterns.some(pattern=>pattern.test(detail));
+}
+
+// Read a bounded diagnostic and omit the request metadata that some gateways attach.
+async function validationDetail(response,apiKey){
+  const limit=16*1024;
+  const reader=response.body?.getReader();
+  if(!reader)return '';
+  const chunks=[];
+  let size=0;
+  try{
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>limit){await reader.cancel();return '';}
+      chunks.push(value);
+    }
+  }catch(error){
+    if(error?.name==='AbortError')throw error;
+    return '';
+  }finally{reader.releaseLock();}
+  let text=Buffer.concat(chunks).toString('utf8').trim();
+  if(!text||text.startsWith('<'))return '';
+  if(text.startsWith('{')||text.startsWith('[')){
+    let body;
+    try{body=JSON.parse(text);}catch{return '';}
+    const error=body?.error??body;
+    const detail=error?.detail??body?.detail;
+    const reason=typeof error==='string'?error:error?.message??(Array.isArray(detail)?detail[0]?.msg:detail)??error?.code;
+    if(typeof reason!=='string')return '';
+    const param=error?.param;
+    text=typeof param==='string'&&/^[\w.\[\]-]{1,80}$/.test(param)&&!reason.includes(param)?param+' — '+reason:reason;
+  }
+  text=text.replaceAll(apiKey,'[已隐藏]')
+    .replace(/\b(?:Bearer\s+[\w.+/=_-]+|sk-[\w-]+)\b/gi,'[已隐藏]')
+    .replace(/\b(api[_-]?key|access[_-]?token|authorization|signature)\s*[=:]\s*["']?[^\s"',&}]+/gi,'$1=[已隐藏]')
+    .replace(/data:[^\s,]+;base64,[A-Za-z0-9+/=]+/gi,'[图片]')
+    .split(/(?:[,;]\s*|\n)\s*(?:input_value|input|request body|payload|messages)\s*[:=]/i,1)[0]
+    .replace(/[\u0000-\u0020\u007f]+/g,' ').trim();
+  return text;
+}
+
 export function modelsUrl(baseUrl) {
   const url=new URL(completionUrl(baseUrl));
   url.pathname=url.pathname.replace(/\/chat\/completions$/,'/models');
@@ -46,7 +107,7 @@ export async function listModels(api) {
   return [...new Map(models.map(m=>[m.id,m])).values()];
 }
 
-export function provider(api, signal) {
+export function provider(api, signal, {onUsage=()=>{}}={}) {
   async function request(messages, {stream=false,maxTokens=api.outputTokens,json=false,formatFallback=false}={}) {
     if(!api.apiKey || !api.model) throw new Error('请先在 API 设置中填写密钥和模型名称。');
     const model=api.models?.find(m=>m.id===api.model);
@@ -56,6 +117,14 @@ export function provider(api, signal) {
       const compatible=stream && api.provider==='deepseek' && _provider?.model===api.model && _provider?.baseUrl===api.baseUrl;
       return {...m,content,...(stream&&api.provider==='deepseek'&&m.role==='assistant'?{reasoning_content:compatible?_provider.reasoning_content||'':''}:{}),...(compatible&&_provider.server_tool_calls?.length?{server_tool_calls:_provider.server_tool_calls}:{})};
     });
+    if(api.provider==='deepseek'){
+      const firstTurn=wire.findIndex(message=>message.role!=='system'&&message.role!=='developer');
+      // DeepSeek needs a user turn before any assistant history. A record boundary keeps
+      // greetings and history left after compaction in their original role, including tool metadata.
+      if(wire[firstTurn]?.role==='assistant'){
+        wire.splice(firstTurn,0,{role:'user',content:'【历史对话开始，以下是角色先前的发言。】'});
+      }
+    }
     const payload={model:api.model,messages:wire,stream};
     if(json)payload.response_format={type:'json_object'};
     if(maxTokens != null)payload.max_tokens=maxTokens;
@@ -79,28 +148,42 @@ export function provider(api, signal) {
       body:encoded,
     });
     if(!response.ok) {
-      if(json&&!formatFallback&&[400,422].includes(response.status)) {
-        // Some OpenAI-compatible services explicitly reject this optional parameter.
-        const detail=(await response.text()).slice(0,16000);
-        if(/response_format|json_object/i.test(detail)&&/unsupported|not support|not permitted|unrecognized|unknown|不支持/i.test(detail))return request(messages,{stream,maxTokens,json:false,formatFallback:true});
+      const hasImage=wire.some(m=>Array.isArray(m.content)&&m.content.some(part=>part.type==='image_url'));
+      const checkFormat=json&&!formatFallback&&[400,422].includes(response.status);
+      const checkImages=hasImage&&[400,404,415,422].includes(response.status);
+      const validation=[400,422].includes(response.status);
+      let detail='';
+      if(validation||checkImages){
+        detail=await validationDetail(response,api.apiKey);
+        if(checkImages&&rejectsImageInput(detail))throw Object.assign(new Error('当前模型不支持图片输入。'),{code:'MODEL_IMAGE_UNSUPPORTED'});
+        if(checkFormat&&/response_format|json_object/i.test(detail)&&/unsupported|not support|not permitted|unrecognized|unknown|不支持/i.test(detail))return request(messages,{stream,maxTokens,json:false,formatFallback:true});
       }else await response.body?.cancel();
-      const hints={401:'密钥无效或已过期',403:'没有访问该模型的权限',404:'API 地址、模型名称或远端附件不正确',429:'请求过于频繁或额度不足',400:'请检查模型是否支持附件及当前上下文上限；文档解析后的实际长度可能超过估算，请拆分大文档'};
+      if(validation){
+        const brief=detail.length>320?detail.slice(0,319)+'…':detail;
+        throw new Error(`模型服务返回 ${response.status}：${brief||'服务商未说明拒绝请求的具体原因。'}`);
+      }
+      const hints={402:'API 余额不足，请到服务商平台检查并充值',401:'密钥无效或已过期',403:'没有访问该模型的权限',404:'API 地址、模型名称或远端附件不正确',429:'请求过于频繁或额度不足'};
       throw new Error(`模型服务返回 ${response.status}：${hints[response.status] || '服务暂时不可用，请稍后重试'}。`);
     }
     return response;
   }
   return {
     async complete(messages, options={}) {
+      let reported=false;try {
       const response=await request(messages,options);
       const body=await response.json();
       const content=body.choices?.[0]?.message?.content;
+      reported=true;onUsage({success:true,purpose:options.purpose,usage:body.usage||{prompt_tokens:estimatedInputTokens(messages),completion_tokens:Math.ceil((content||'').length/2)},estimated:!body.usage});
       if(options.json&&(body.choices?.[0]?.finish_reason==='length'||typeof content!=='string'||!content.trim()))throw structuredError();
       if(typeof content!=='string' || !content.trim()) throw new Error('模型没有返回正文，请检查模型是否支持文本 Chat Completions。');
       return content;
+      } finally {if(!reported)onUsage({success:false,purpose:options.purpose,estimated:true,usage:{}});}
     },
-    async stream(messages,onDelta,onEvent=()=>{}) {
-      const response=await request(messages,{stream:true});
-      let content='', reasoning='', finalReasoning='', finished=false, finishReason='', server_tool_calls=[], annotations=[], usage;
+    async stream(messages,onDelta,onEvent=()=>{},{maxTokens,json=false,purpose='chat'}={}) {
+      let reported=false;let content='', reasoning='', finalReasoning='', finished=false, finishReason='', server_tool_calls=[], annotations=[], usage;
+      // DeepSeek rejects response_format together with its server-side web tools.
+      const webTools=hasWebTools(api)&&(api.webSearch||api.readUrl);
+      try {const response=await request(messages,{stream:true,maxTokens,json:json&&!webTools});
       const consume=choice=>{
         const delta=choice?.delta || choice?.message || {};
         if(typeof delta.reasoning_content==='string') {reasoning+=delta.reasoning_content;finalReasoning+=delta.reasoning_content;onEvent({type:'reasoning',text:delta.reasoning_content});}
@@ -125,9 +208,12 @@ export function provider(api, signal) {
         if(!finished) throw new Error('模型连接中断，回复未完成，请重试。');
       }
       if(finishReason==='content_filter')throw new Error('服务商未返回这条回复，请修改内容后重试。');
+      if(json&&(finishReason==='length'||!content.trim()))throw structuredError();
       if(!content.trim()) throw new Error('模型没有返回可显示的回复，请增加回复长度或更换模型。');
+      reported=true;onUsage({success:true,purpose,usage:usage||{prompt_tokens:estimatedInputTokens(messages),completion_tokens:Math.ceil((content+reasoning).length/2)},estimated:!usage});
       const providerResponse={model:api.model,baseUrl:api.baseUrl,reasoning_content:finalReasoning,server_tool_calls,annotations};
       return {content, finishReason,metadata:{providerResponse,reasoning,...responseSources(providerResponse),usage}};
+      } finally {if(!reported)onUsage({success:false,purpose,usage:usage||{prompt_tokens:0,completion_tokens:Math.ceil((content+reasoning).length/2)},estimated:!usage});}
     },
   };
 }

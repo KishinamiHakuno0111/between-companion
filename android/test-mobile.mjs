@@ -37,6 +37,7 @@ try{
   const settings={...state.settings.api,provider:'openai',baseUrl:`http://127.0.0.1:${upstream.address().port}/v1`,model:'mobile-test',apiKey:'test-mobile-only',autoMemory:false};
   const models=await call('/api/models','POST',settings);assert.equal(models.models[0].id,'mobile-test');
   await call('/api/settings','PUT',{api:settings});
+  await call('/api/preferences','PUT',{trackProgress:false,relationshipUpdates:false});
   const character=await call('/api/characters','POST',{name:'手机角色',persona:'自然交流',avatar:''});
   const other=await call('/api/characters','POST',{name:'另一个角色',persona:'独立记忆'});
   const png=await readFile('../test/fixtures/attachment.png');

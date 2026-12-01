@@ -44,8 +44,7 @@ export function startProactiveUI({api,getState,getActive,isSending,refresh,selec
     if(isSending()){pendingCharacter=id;return;}
     await refresh();if(!getState().characters.some(c=>c.id===id))return;
     document.querySelector('dialog[open]')?.close();
-    await selectCharacter(id);document.querySelector('#app').classList.remove('memory-mode','details-open');document.querySelector('#app').classList.add('mobile-chat');
-    document.querySelector('#navMemory').classList.remove('selected');document.querySelector('#navMemory').setAttribute('aria-pressed','false');document.querySelector('#navChats').classList.add('selected');document.querySelector('#navChats').setAttribute('aria-pressed','true');
+    await selectCharacter(id);document.querySelector('#app').classList.remove('details-open');document.querySelector('#app').classList.add('mobile-chat');
     pendingCharacter=null;await presence();
   }
   window.addEventListener('between-open-character',e=>{openCharacter(e.detail).catch(()=>{});});

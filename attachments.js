@@ -19,7 +19,7 @@ export function checkCapability(api,kind) {
   if(api.provider==='deepseek'&&!['deepseek-flash','deepseek-v4-flash','deepseek-v4-flash-vision-exp'].includes(api.model))throw error('DeepSeek 图片和文件输入请选用 deepseek-flash。');
   if(api.provider!=='deepseek'&&kind==='document')throw error('通用兼容模式目前支持图片和 UTF-8 文本；PDF、Office 等文档请使用 DeepSeek 官方 Flash。');
 }
-function imageMime(bytes) {
+export function imageMime(bytes) {
   if(bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
   if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg';
   if(/^GIF8[79]a$/.test(bytes.subarray(0,6).toString()))return 'image/gif';

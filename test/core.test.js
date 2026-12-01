@@ -31,6 +31,18 @@ test('临近上限增量压缩：只使用原始对话，保留数据库历史�
   const priorCalls=calls;await prepareContext(store,c,settings,complete);assert.equal(calls,priorCalls);store.db.close();
 });
 
+test('长说话示例只占用可用上下文，优先保留玩家本轮输入',async()=>{
+  const store=createStore();
+  try{
+    const c={...store.character('lin'),examples:'说话样本开头'+'喵🐈'.repeat(500)+'样本末尾'};
+    const settings=store.settings();settings.api.contextTokens=4096;settings.api.outputTokens=256;
+    store.addMessage(c.id,'user','路上碰见了一只猫。');
+    const {messages}=await prepareContext(store,c,settings,async()=>{throw new Error('单轮聊天不需要压缩');});
+    assert.match(messages[0].content,/说话样本开头/);assert.doesNotMatch(messages[0].content,/样本末尾/);
+    assert.ok(estimateTokens(messages)<=4096-256-256);assert.equal(messages.at(-1).content,'路上碰见了一只猫。');
+  }finally{store.db.close();}
+});
+
 test('压缩失败不推进摘要游标、不删除原文',async()=>{
   const store=createStore();for(let i=0;i<20;i++)store.addMessage('lin',i%2?'assistant':'user','早期对话'.repeat(100));
   const settings=store.settings();settings.api.contextTokens=4096;settings.api.outputTokens=256;

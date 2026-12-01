@@ -8,6 +8,7 @@ import {createHash} from 'node:crypto';
 import {inject} from 'postject';
 import {NtExecutable,NtExecutableResource} from 'pe-library';
 import * as ResEdit from 'resedit';
+import packageInfo from '../package.json' with {type:'json'};
 
 const root=dirname(fileURLToPath(import.meta.url)),work=resolve(root,'build'),output=resolve(root,process.env.BETWEEN_EXE_OUTPUT||'../此间.exe');
 if(process.platform!=='win32'||process.arch!=='x64')throw new Error('请使用 Windows x64 Node.js 24 构建。');
@@ -16,7 +17,7 @@ await build({entryPoints:[resolve(root,'entry.js')],outfile:resolve(work,'app.cj
   define:{'import.meta.url':'__betweenModuleUrl','globalThis.BETWEEN_EMBEDDED':'true'},
   banner:{js:"const __betweenModuleUrl = require('node:url').pathToFileURL(__filename).href;"},
 });
-const assets=Object.fromEntries(['index.html','app.js','chat-features.js','proactive-ui.js','style.css'].map(name=>[`public/${name}`,resolve(root,'../public',name)]));
+const assets=Object.fromEntries(['index.html','app.js','dialogue.js','media-ui.js','comfy-workflow.js','chat-features.js','proactive-ui.js','companion-ui.js','character-studio.js','studio-chapters.js','character-profile.js','social-ui.js','unread-ui.js','style.css','studio.css','social.css'].map(name=>[`public/${name}`,resolve(root,'../public',name)]));
 const license=resolve(root,'licenses/node-LICENSE.txt');await readFile(license);assets['licenses/Node.txt']=license;
 const config={main:resolve(work,'app.cjs'),output:resolve(work,'app.blob'),disableExperimentalSEAWarning:true,useSnapshot:false,useCodeCache:false,assets};
 await writeFile(resolve(work,'sea-config.json'),JSON.stringify(config,null,2));
@@ -43,8 +44,9 @@ const exe=NtExecutable.from(await readFile(process.execPath),{ignoreCert:true}),
 const icon=ResEdit.Data.IconFile.from(ico);
 const groups=ResEdit.Resource.IconGroupEntry.fromEntries(resources.entries);
 for(const group of groups)ResEdit.Resource.IconGroupEntry.replaceIconsForResource(resources.entries,group.id,group.lang,icon.icons.map(item=>item.data));
+const [major,minor,patch]=packageInfo.version.split('.').map(Number);
 for(const info of ResEdit.Resource.VersionInfo.fromEntries(resources.entries)){
-  info.setFileVersion(0,4,1,0,1033);info.setProductVersion(0,4,1,0,1033);
+  info.setFileVersion(major,minor,patch,0,1033);info.setProductVersion(major,minor,patch,0,1033);
   info.setStringValues({lang:1033,codepage:1200},{FileDescription:'此间 · 陪伴聊天',ProductName:'此间 Between',CompanyName:'Between',InternalName:'between',OriginalFilename:'此间.exe',LegalCopyright:'Between · Includes Node.js under its license'});
   info.outputToResourceEntries(resources.entries);
 }

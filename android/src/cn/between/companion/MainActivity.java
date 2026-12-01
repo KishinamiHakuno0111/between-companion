@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest microphoneRequest;
     private String downloadCharacter,downloadId;
+    private volatile File pendingBackup;
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -94,7 +95,7 @@ public class MainActivity extends Activity {
     private static byte[] utf8(String value){return value.getBytes(StandardCharsets.UTF_8);}
     private Cursor query(String sql,String[] params){
         Cursor cursor=database.rawQuery(sql,params);
-        if((sql.toLowerCase(Locale.ROOT).contains("attachments")||sql.toLowerCase(Locale.ROOT).contains("messages"))&&cursor instanceof AbstractWindowedCursor)((AbstractWindowedCursor)cursor).setWindow(new CursorWindow("between-content",32L*1024*1024));
+        if((sql.toLowerCase(Locale.ROOT).contains("comfy_workflow")||sql.toLowerCase(Locale.ROOT).contains("media_assets")||sql.toLowerCase(Locale.ROOT).contains("attachments")||sql.toLowerCase(Locale.ROOT).contains("messages"))&&cursor instanceof AbstractWindowedCursor)((AbstractWindowedCursor)cursor).setWindow(new CursorWindow("between-content",32L*1024*1024));
         return cursor;
     }
     private static WebResourceResponse blocked(){return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(utf8("Forbidden")));}
@@ -102,6 +103,12 @@ public class MainActivity extends Activity {
         if(!isInternal(uri))return blocked();
         String path=uri.getPath();
         try{
+            if(path.matches("/api/media/[a-f0-9]{64}/file")){
+                try(Cursor c=query("SELECT mime,bytes FROM media_assets WHERE id=?",new String[]{uri.getPathSegments().get(2)})){
+                    if(!c.moveToFirst())return blocked();
+                    return new WebResourceResponse(c.getString(0),null,200,"OK",Collections.singletonMap("X-Content-Type-Options","nosniff"),new ByteArrayInputStream(c.getBlob(1)));
+                }
+            }
             if(path.startsWith("/api/characters/")){
                 List<String> parts=uri.getPathSegments();if(parts.size()!=5||!parts.get(3).equals("attachments"))return blocked();
                 try(Cursor c=query("SELECT value,bytes FROM attachments WHERE character_id=? AND id=?",new String[]{parts.get(2),parts.get(4)})){
@@ -112,7 +119,7 @@ public class MainActivity extends Activity {
                 }
             }
             String name=path.equals("/")?"index.html":path.substring(1);
-            if(!Arrays.asList("index.html","runtime.js","style.css").contains(name))return blocked();
+            if(!Arrays.asList("index.html","runtime.js","style.css","studio.css","social.css").contains(name))return blocked();
             Map<String,String> headers=new HashMap<>();headers.put("X-Content-Type-Options","nosniff");
             headers.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'");
             return new WebResourceResponse(name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"text/html","UTF-8",200,"OK",headers,getAssets().open(name));
@@ -143,6 +150,10 @@ public class MainActivity extends Activity {
             }
             fileCallback.onReceiveValue(selected);fileCallback=null;
         }
+        if(request==13){
+            final File file=pendingBackup;pendingBackup=null;
+            if(file!=null){if(result==RESULT_OK&&data!=null&&data.getData()!=null){final Uri target=data.getData();workers.execute(()->{String message="备份已保存";try(InputStream input=new FileInputStream(file);OutputStream output=getContentResolver().openOutputStream(target)){byte[] buffer=new byte[65536];int n;while((n=input.read(buffer))!=-1)output.write(buffer,0,n);}catch(Exception error){message="备份保存失败，请重试";}finally{file.delete();}js("window.dispatchEvent(new CustomEvent('between-backup-saved',{detail:"+JSONObject.quote(message)+"}))");});}else{file.delete();js("window.dispatchEvent(new CustomEvent('between-backup-saved',{detail:'已取消保存'}))");}}
+        }
         if(request==12&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             final String character=downloadCharacter,id=downloadId;final Uri target=data.getData();
             workers.execute(()->{try(Cursor c=query("SELECT bytes FROM attachments WHERE character_id=? AND id=?",new String[]{character,id})){if(!c.moveToFirst())throw new IOException();try(OutputStream output=getContentResolver().openOutputStream(target)){output.write(c.getBlob(0));}toast("附件已保存");}catch(Exception error){toast("附件保存失败");}});
@@ -169,6 +180,12 @@ public class MainActivity extends Activity {
     }
     public class Bridge extends NativeBridge {
         public Bridge(){super(MainActivity.this,MainActivity.this.database,MainActivity.this::js);}
+        @JavascriptInterface public synchronized String saveBackup(String content){
+            if(pendingBackup!=null)return "请先完成上一次备份保存。";
+            try{byte[] bytes=utf8(content);if(bytes.length>128*1024*1024)return "备份超过 128 MB，请分角色导出。";File file=File.createTempFile("between-backup-",".json",getCacheDir());try(OutputStream out=new FileOutputStream(file)){out.write(bytes);}pendingBackup=file;
+                runOnUiThread(()->{try{Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,"此间备份-"+System.currentTimeMillis()+".json");startActivityForResult(intent,13);}catch(Exception error){file.delete();pendingBackup=null;js("window.dispatchEvent(new CustomEvent('between-backup-saved',{detail:'无法打开保存位置，请重试'}))");}});return "ok";
+            }catch(Exception error){return "备份暂存失败，请检查手机存储空间。";}
+        }
         @JavascriptInterface public void ready(){runOnUiThread(()->{pageReady=true;openPendingCharacter();});}
         @JavascriptInterface public void requestNotifications(){runOnUiThread(()->{if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},22);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));});}
         @JavascriptInterface public boolean notificationsAllowed(){return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();}
