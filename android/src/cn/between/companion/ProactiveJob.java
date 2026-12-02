@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.webkit.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -26,13 +27,24 @@ public class ProactiveJob extends JobService {
         prefs.edit().putLong("delay",delay).apply();
         if(running)return;
         JobScheduler scheduler=context.getSystemService(JobScheduler.class);
-        if(delay<=0){scheduler.cancel(ID);prefs.edit().remove("due").apply();return;}
-        long due=System.currentTimeMillis()+Math.max(60000,delay),old=prefs.getLong("due",0);
-        // Foreground heartbeat must not continually postpone an already scheduled job.
-        if(scheduler.getPendingJob(ID)!=null&&old>0&&old<=due+30000)return;
-        JobInfo job=new JobInfo.Builder(ID,new ComponentName(context,ProactiveJob.class))
-            .setMinimumLatency(Math.max(60000,delay)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build();
-        if(scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS)prefs.edit().putLong("due",due).apply();
+        if(scheduler==null)return;
+        try {
+            JobInfo pending=scheduler.getPendingJob(ID);
+            if(delay<=0){
+                if(pending!=null)scheduler.cancel(ID);
+                prefs.edit().remove("due").apply();
+                return;
+            }
+            long latency=Math.max(60000,delay),due=System.currentTimeMillis()+latency,old=prefs.getLong("due",0);
+            // Keep the earlier job when the foreground heartbeat recomputes its due time.
+            if(pending!=null&&old>0&&old<=due+30000)return;
+            JobInfo job=new JobInfo.Builder(ID,new ComponentName(context,ProactiveJob.class))
+                .setMinimumLatency(latency).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build();
+            if(scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS)prefs.edit().putLong("due",due).apply();
+        } catch (SecurityException | IllegalStateException error) {
+            // The foreground heartbeat retries. A scheduler refusal must not fail a completed user action.
+            Log.w("BetweenJob","Android declined background scheduling",error);
+        }
     }
     @Override public boolean onStartJob(JobParameters params) {
         parameters=params;running=true;

@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
                 }
             }
             String name=path.equals("/")?"index.html":path.substring(1);
-            if(!Arrays.asList("index.html","runtime.js","style.css","studio.css","social.css").contains(name))return blocked();
+            if(!Arrays.asList("index.html","startup.js","runtime.js","style.css","studio.css","social.css").contains(name))return blocked();
             Map<String,String> headers=new HashMap<>();headers.put("X-Content-Type-Options","nosniff");
             headers.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'");
             return new WebResourceResponse(name.endsWith(".js")?"text/javascript":name.endsWith(".css")?"text/css":"text/html","UTF-8",200,"OK",headers,getAssets().open(name));
@@ -191,10 +191,5 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean notificationsAllowed(){return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();}
         @JavascriptInterface public void minimize(){runOnUiThread(()->moveTaskToBack(true));}
         @JavascriptInterface public String sha256(String value){try{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(utf8(value));StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format("%02x",b&255));return out.toString();}catch(Exception error){throw new IllegalStateException(error);}}
-        @JavascriptInterface public void pasteImage(){runOnUiThread(()->{
-            ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);ClipData clip=clipboard.getPrimaryClip();
-            if(clip!=null){for(int i=0;i<clip.getItemCount();i++){Uri uri=clip.getItemAt(i).getUri();if(uri!=null&&"content".equals(uri.getScheme())){pasteUri(uri,()->{});return;}}}
-            toast("剪贴板没有可读取的图片，可使用附件按钮选择。");
-        });}
     }
 }

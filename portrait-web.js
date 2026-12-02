@@ -1,4 +1,8 @@
 import {supportsPublicImageHosts,validImageHost} from './public-image-request.js';
+import {isPortraitThumbnailHost,permittedPortraitUrl} from './character-avatar.js';
+
+const mobileReferenceHosts=new Set(['fgo.wiki','bgm.tv','bangumi.tv','chii.in','zh.moegirl.org.cn','moegirl.uk','zh.wikipedia.org','ja.wikipedia.org','en.wikipedia.org','anilist.co','myanimelist.net']);
+const readableReference=url=>supportsPublicImageHosts||mobileReferenceHosts.has(url.hostname);
 
 export async function readPortraitText(response,maxBytes=600_000){
   if(!response.ok||!response.body||Number(response.headers.get('content-length'))>maxBytes){
@@ -161,7 +165,7 @@ function searchCandidates(records,match,work,shortName){
     const quality=gallery?'portrait':undefined;
     if(raw&&!animated&&!/\.svg(?:$|[?#])/i.test(raw))results.push(candidate(raw,source,score,undefined,quality));
     const preview=publicUrl(thumb);
-    if(preview&&/^(?:ts\d\.mm\.bing\.net|p\d\.ssl\.qhimgs1\.com)$/.test(preview.hostname)){
+    if(preview&&isPortraitThumbnailHost(preview.hostname)){
       results.push(candidate(preview.href,source,score-0.1,undefined,quality));
     }
     if(animated)results.push(candidate(raw,source,score-0.2,undefined,quality));
@@ -206,7 +210,7 @@ export async function webPortraitCandidates(identity,signal,request){
         if(sourcePage&&response.status>=300&&response.status<400){
           await response.body?.cancel();
           url=publicUrl(response.headers.get('location'),url);
-          if(!url)break;
+          if(!url||!readableReference(url))break;
           continue;
         }
         const text=await readPortraitText(response);
@@ -217,18 +221,16 @@ export async function webPortraitCandidates(identity,signal,request){
   }
   const tasks=[load(bing,text=>searchCandidates(bingRecords(text),match,specific,shortName)),
     load(so,text=>searchCandidates(JSON.parse(text).list||[],match,specific,shortName))];
-  if(supportsPublicImageHosts){
-    const pages=new Map();
-    for(const item of sources){
-      const url=publicUrl(item?.url);
-      if(url&&!pages.has(url.href))pages.set(url.href,{url,score:match(cleaned(item.title))});
-    }
-    for(const {url} of [...pages.values()].sort((a,b)=>b.score-a.score).slice(0,3)){
-      tasks.push(load(url,(text,page)=>pageCandidates(text,page,match,specific,shortName),true));
-    }
+  const pages=new Map();
+  for(const item of sources){
+    const url=publicUrl(item?.url);
+    if(url&&readableReference(url)&&!pages.has(url.href))pages.set(url.href,{url,score:match(cleaned(item.title))});
+  }
+  for(const {url} of [...pages.values()].sort((a,b)=>b.score-a.score).slice(0,3)){
+    tasks.push(load(url,(text,page)=>pageCandidates(text,page,match,specific,shortName),true));
   }
   const found=(await Promise.all(tasks)).flat();
-  if(!found.length&&qualified!==search){
+  if(!found.some(item=>permittedPortraitUrl(item.url))&&qualified!==search){
     // A generated work name can be much narrower than the name used by artists.
     const broad=new URL(bing);
     broad.searchParams.set('q',search);
@@ -237,5 +239,5 @@ export async function webPortraitCandidates(identity,signal,request){
   signal?.throwIfAborted();
   found.sort((a,b)=>b.score-a.score);
   const seen=new Set();
-  return found.filter(item=>!seen.has(item.url)&&seen.add(item.url)).slice(0,24).map(({url,source,quality})=>({url,source,quality}));
+  return found.filter(item=>permittedPortraitUrl(item.url)&&!seen.has(item.url)&&seen.add(item.url)).slice(0,24).map(({url,source,quality})=>({url,source,quality}));
 }

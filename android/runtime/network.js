@@ -1,6 +1,22 @@
 import { Buffer } from 'buffer';
 const pending=new Map();let counter=0;
 export function installNetwork(server){
+  // Chromium before 124 provides stream readers but not the async iterator used by SSE and audio.
+  if(!ReadableStream.prototype[Symbol.asyncIterator]){
+    Object.defineProperty(ReadableStream.prototype,Symbol.asyncIterator,{configurable:true,writable:true,value:async function*(){
+      const reader=this.getReader();
+      let finished=false;
+      try{
+        for(;;){
+          const {done,value}=await reader.read();
+          if(done){finished=true;return;}
+          yield value;
+        }
+      }finally{
+        try{if(!finished)await reader.cancel();}finally{reader.releaseLock();}
+      }
+    }});
+  }
   const original=globalThis.fetch.bind(globalThis);
   globalThis.__betweenNetwork=(id,event)=>{
     const job=pending.get(id);if(!job)return;

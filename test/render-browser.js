@@ -9,7 +9,7 @@ qaButton.onclick=async()=>{
   qaButton.disabled=true;qaButton.textContent='正在验证…';
   const check=(condition,label)=>{if(!condition)throw new Error(label);};
   try{
-    await qaUntil(()=>activeId&&messages.length&&$('#messages').children.length&&!sending);
+    await qaUntil(()=>activeId&&messages.length&&$('#messages').children.length&&!isSending());
     $('#app').classList.add('mobile-chat');
     const oldRows=Array.from($('#messages').children),oldBubble=$('#messages .bubble');
     const scroll=$('#chatScroll');
@@ -34,7 +34,7 @@ qaButton.onclick=async()=>{
     const beforeRetry=Array.from($('#messages').children);
     $('#messageInput').value='停止与重试测试';const stopped=send();
     await qaUntil(()=>$('#streamRow .bubble')?.textContent.includes('第2段'));
-    scroll.scrollTop=0;aborter.abort();await stopped;
+    scroll.scrollTop=0;chatRuns.get(activeId).controller.abort();await stopped;
     check(retryId&&!$('#streamRow'),'中止后未保留可重试消息');
     check(beforeRetry.every(n=>n.isConnected),'中止时重建了历史');
     await qaDelay(150);const retry=send(true);await qaUntil(()=>$('#streamRow .bubble')?.textContent.includes('第2段'));
@@ -43,7 +43,18 @@ qaButton.onclick=async()=>{
     check(beforeRetry.every(n=>n.isConnected),'重试时重建了历史');
     check(nearBottom(),'停留在底部时未跟随流式回复');
     const originalId=activeId,other=state.characters.find(c=>c.id!==originalId);
-    if(other){await selectCharacter(other.id);check(!liveRow.isConnected,'切换角色仍留有旧消息');await selectCharacter(originalId);}
+    if(other){
+      $('#messageInput').value='后台流式回复测试';
+      const background=send();
+      await qaUntil(()=>$('#streamRow .bubble')?.textContent.includes('第2段'));
+      await selectCharacter(other.id);
+      check(activeId===other.id&&!isSending()&&!$('#streamRow'),'后台回复阻止切换或仍在其他对话显示');
+      $('#messageInput').value='尚未发送的草稿';
+      await background;
+      check(!messages.some(m=>m.content==='后台流式回复测试')&&$('#messageInput').value==='尚未发送的草稿','后台回复改变了其他对话或草稿');
+      await selectCharacter(originalId);
+      check(messages.at(-1)?.role==='assistant'&&messages.at(-1).content.includes('第24段'),'返回后没有看到原角色的完整回复');
+    }
     qaButton.textContent=`PASS · ${innerWidth}px · 节点复用 / 流式 / 记忆 / 滚动 / 停止重试 / 角色切换`;
     qaButton.dataset.result='pass';
   }catch(error){qaButton.textContent='FAIL · '+error.message;qaButton.dataset.result='fail';console.error(error);}

@@ -9,6 +9,26 @@ import {createSocial} from '../social.js';
 const minute = 60_000;
 const at = (day, h, m = 0) => new Date(2026, 11, day, h, m).getTime();
 
+test('玩家新帖越过普通冷却，后来角色发帖不抢走目标；错开读者，免打扰和互动开关有效', async t=>{
+  const {store,social,clock,calls}=fixture(t);
+  store.db.prepare('UPDATE social_settings SET next_allowed=?').run(clock.time+60*minute);
+  const id=social.playerPost('来看看这张照片');
+  store.db.prepare('INSERT INTO social_posts(character_id,content,created_at) VALUES(?,?,?)').run('b','晚一点发出的动态',clock.time+1);
+  let delay=social.nextDelay();
+  assert.ok(delay>=10000&&delay<=25000);
+  clock.time+=delay;await Promise.all([social.tick(),social.tick(true)]);
+  assert.equal(social.post(id).comments.length,1);
+  assert.equal(calls.length,1);
+  delay=social.nextDelay();assert.ok(delay>=minute&&delay<2*minute);
+  clock.time+=delay;await social.tick();
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>JSON.parse(c.messages[1].content).正在阅读的动态.正文==='来看看这张照片'));
+  clock.time=at(1,23);social.playerPost('晚安');await social.tick();
+  assert.ok(social.nextDelay()>8*60*minute);
+  social.updateConfig({commentingEnabled:false});
+  assert.equal(store.db.prepare('SELECT count(*) AS n FROM social_player_reads').get().n,0);
+});
+
 function enableAPI(store) {
   const s = store.settings();
   s.api.apiKey = 'test-only';
@@ -25,7 +45,7 @@ function fixture(t) {
     makeProvider(api, signal, purpose, id) {
       return {async complete(messages, opts) {
         calls.push({api, signal, purpose, id, messages, opts});
-        return JSON.stringify({content: purpose === 'socialPost' ? '拆开旧钟，发条还亮着。' : '听上去是个很讲究的老物件。'});
+        return JSON.stringify({content: purpose === 'socialPost' ? '拆开旧钟，发条还亮着。' : '听上去是个很讲究的老物件。',like:false});
       }};
     }});
   t.after(() => {social.stop(); store.db.close();});
@@ -79,6 +99,29 @@ test('玩家和角色互赞、评论，角色间一次回复即止，玩家可�
   assert.deepEqual(playerPost.unreadLikes,playerPost.likes);
   assert.equal(playerPost.comments.length,1);
   assert.equal(playerPost.comments[0].unread,1);
+});
+
+test('模型漏填点赞时重新判断，既可单独点赞也可评论后不点赞',async t=>{
+  const store=createStore();enableAPI(store);
+  for(const id of ['author','reader'])store.saveCharacter({id,name:id,persona:'普通读者'});
+  let time=at(1,10),calls=0,decideLike=true;
+  const social=createSocial({store,now:()=>time,random:()=>0,makeProvider:()=>({async complete(messages){
+    calls++;assert.match(messages[0].content,/点赞和留言分别决定/);
+    if(calls===1)return '{"content":"欣赏这张图。"}';
+    return JSON.stringify({like:decideLike,content:decideLike?'':'这个地方在哪？'});
+  }})});
+  t.after(()=>{social.stop();store.db.close();});
+  social.updateConfig({postingEnabled:false});
+  social.updateCharacter('author',{commentingEnabled:false});
+  const insert=store.db.prepare('INSERT INTO social_posts(character_id,content,created_at) VALUES(?,?,?)');
+  const first=Number(insert.run('author','刚画好的小猫',time).lastInsertRowid);
+  time+=social.nextDelay();await social.tick();
+  assert.equal(calls,2);assert.deepEqual(social.post(first).likes,['reader']);assert.equal(social.post(first).comments.length,0);
+  decideLike=false;
+  const second=Number(insert.run('author','从林间走过',time).lastInsertRowid);
+  time+=social.nextDelay();await social.tick();
+  assert.deepEqual(social.post(second).likes,[]);assert.equal(social.post(second).comments[0].content,'这个地方在哪？');
+  assert.equal(social.nextDelay(),0);
 });
 
 test('角色可以给评论已满的动态只点赞，不产生回复任务',async t=>{

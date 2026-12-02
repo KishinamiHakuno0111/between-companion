@@ -8,8 +8,9 @@ await build({entryPoints:[resolve(root,'runtime/entry.js')],outfile:resolve(asse
   inject:[resolve(root,'runtime/platform.js')],
   plugins:[{name:'android-native-platform',setup(build){build.onResolve({filter:/^node:/},()=>({path:resolve(root,'runtime/platform.js')}));}}],
 });
-const html=(await readFile(resolve(root,'../public/index.html'),'utf8')).replace('src="/app.js"','src="/runtime.js"');
+const html=(await readFile(resolve(root,'../public/index.html'),'utf8')).replace('type="module" src="/app.js"','defer src="/startup.js"');
 await writeFile(resolve(assets,'index.html'),html);
+await copyFile(resolve(root,'runtime/startup.js'),resolve(assets,'startup.js'));
 for(const name of ['style.css','studio.css','social.css']){
   await copyFile(resolve(root,'../public',name),resolve(assets,name));
 }

@@ -10,7 +10,7 @@ const persona='岑木在桥头开木工铺，跟常客谈价时总多报两天�
   '铺子快交不起房租，有人开价买他的旧样板，他答应得爽快，天黑时却又把每张图仔细描了一份。有件事他总办不好：怕别人欠人情，又常把修理费算得太便宜。要是客人提起这茬，他会把账本合上，指着门框说先看看那里是不是漏风。等到关门，才对愿意留下来帮他清点库存的人解释缘由。\n\n'+
   '每天收工之前他会把细木屑筛出来，装进纸袋留给对街做熏香的邻居。河上船多，他听桨声就知道哪家回来得晚，却从来不问船上载了谁。碰见陌生人打听邻居的私事，他会停下刨子，直截了当地请人自己去问。';
 const samples=['我：要多久？\nTA：等雨停。木头潮。','我：这张凳子能修吗？\nTA：搁这儿。我找块榆木。','我：该收工了。\nTA：刨子递我。差这最后一下。'];
-const draftText=(examples=samples)=>['【姓名】岑木','【一句话介绍】在桥头开木工铺','【人物设定】',persona,'【开场白】坐。','【说话示例】',examples.join('\n\n'),'【角色类型】已有','【所属作品】夜航'].join('\n');
+const draftText=(examples=samples)=>['【姓名】岑木','【一句话介绍】在桥头开木工铺','【外貌特征】短黑发，鬓角灰白，右手戴着旧皮护腕。','【人物设定】',persona,'【开场白】坐。','【说话示例】',examples.join('\n\n'),'【角色类型】已有','【所属作品】夜航'].join('\n');
 const idea={mode:'idea',idea:'岑木',useWeb:true,autoAvatar:false};
 
 test('DeepSeek 在同一次普通文本请求里联网核实资料并撰写详细人设，无需响应格式能力',async t=>{
@@ -22,6 +22,7 @@ test('DeepSeek 在同一次普通文本请求里联网核实资料并撰写详�
   const config={provider:'deepseek',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',apiKey:'fixture'};
   const output=await generateCharacterDraft({config,body:idea,makeProvider:provider});
   assert.equal(output.character.persona,persona);assert.equal(requests.length,1);
+  assert.match(output.character.appearance,/皮护腕/);
   assert.deepEqual(requests[0].tools.map(tool=>tool.type),['deepseek_web_search','deepseek_read_url']);
   assert.equal(requests[0].response_format,undefined);assert.equal(requests[0].stream,true);
   assert.match(requests[0].messages[0].content,/800～1500/);

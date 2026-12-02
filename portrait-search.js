@@ -65,6 +65,27 @@ function characterNames(row){
   return names.map(identityKey).filter(Boolean);
 }
 
+async function servantCandidates(subject,signal,request){
+  const name=subject.name.normalize('NFKC').split('(')[0].trim();
+  const terms=[...new Set([name,...(subject.aliases||[])].filter(Boolean))].slice(0,3);
+  const keys=new Set(terms.map(identityKey));
+  const role=identityKey(subject.servantClass);
+  for(const term of terms){
+    const region=/^[\x20-\x7e]+$/.test(term)?'NA':'CN';
+    const url=new URL('https://api.atlasacademy.io/basic/'+region+'/servant/search');
+    url.searchParams.set('name',term);
+    const rows=await catalogJson(request,url,signal);
+    if(!Array.isArray(rows))continue;
+    const matches=rows.filter(row=>row.type==='normal'&&Number.isSafeInteger(row.collectionNo)&&
+      [row.name,row.originalName].some(n=>keys.has(identityKey(n)))&&(!role||identityKey(row.className)===role));
+    if(matches.length!==1)continue;
+    const row=matches[0];
+    if(!row.face?.startsWith('https://static.atlasacademy.io/'))continue;
+    return [{url:row.face,source:{url:'https://apps.atlasacademy.io/db/'+region+'/servant/'+row.collectionNo,title:row.name+' · '+row.className+' · Atlas Academy'}}];
+  }
+  return [];
+}
+
 function citedCharacterIds(sources){
   const ids=new Set();
   for(const source of sources||[]){
@@ -200,6 +221,10 @@ export async function findDraftPortrait(subject,signal,request=supportsPublicIma
       const candidates=await within(parent,searchMs,bounded=>search(subject,bounded,request));
       if(!candidates?.length)return null;
       return within(parent,downloadMs,bounded=>firstUsable(candidates,bounded,request));
+    }
+    if(/\bfgo\b|fate\s*[/／]\s*grand\s*order|命运[－-]?冠位指定/i.test(subject.work||'')){
+      const servant=await find(servantCandidates,6500,5500,overall);
+      if(servant)return servant;
     }
     const catalog=await find(bangumiCandidates,6500,4500,overall);
     if(catalog)return catalog;

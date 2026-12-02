@@ -25,4 +25,3 @@ await import('../../public/app.js');
 window.__betweenOpenCharacter=id=>window.dispatchEvent(new CustomEvent('between-open-character',{detail:id}));
 BetweenNative.ready();
 document.querySelector('#generationStatus').textContent='长按输入框可粘贴文字或图片';
-const mobilePaste=document.createElement('button');mobilePaste.type='button';mobilePaste.className='icon-button';mobilePaste.title='粘贴图片';mobilePaste.setAttribute('aria-label','粘贴图片');mobilePaste.textContent='贴';mobilePaste.onclick=()=>BetweenNative.pasteImage();document.querySelector('#attachFile').after(mobilePaste);

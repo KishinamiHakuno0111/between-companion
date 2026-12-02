@@ -1,8 +1,8 @@
 # 从下载到第一句话
 
-当前版本为 **0.7.0**。下面的截图演示下载和连接流程，文件名以本页链接为准。[角色创建说明](CHARACTER-STUDIO.md)。
+当前版本为 **0.8.3**。下面的截图演示下载和连接流程，文件名以本页链接为准。[角色创建说明](CHARACTER-STUDIO.md)。
 
-**直接下载安装包：** [Windows 64 位 EXE](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/Between-0.7.0-Windows-x64.exe) · [Android APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/between-0.7.0-android.apk)
+**直接下载安装包：** [Windows 64 位 EXE](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.8.3/Between-0.8.3-Windows-x64.exe) · [Android APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.8.3/between-0.8.3-android.apk)
 
 不用下载整个项目。电脑双击 EXE，安卓点击 APK 安装。软件免费开源，模型 API 按服务商实际用量收费。
 

@@ -44,7 +44,7 @@ test('手动只改记忆分类仍会保存，角色设定备份不带玩家身�
 test('主动联系可以多条分享，同一次只计一次配额且只通知一次',async()=>{
   const store=setup(),settings=store.settings();settings.api={...settings.api,apiKey:'test',model:'test'};settings.proactive={quietEnabled:false,dailyLimit:1};store.saveSettings(settings);store.saveCharacter({...c,proactiveEnabled:true});
   const u=store.addMessage(c.id,'user','今天想聊书'),a=store.addMessage(c.id,'assistant','好呀');let notifications=0;
-  const media={choices:()=>({actions:['none','search'],instruction:'可分享风景图'}),resolve:async(plan)=>{assert.equal(plan.query,'rain');return {id:'rain',label:'雨夜'};}};
+  const media={choices:()=>({actions:['none','search'],instruction:'可分享风景图'}),deliver:async(plan)=>{assert.equal(plan.query,'rain');return {asset:{id:'rain',label:'雨夜'}};}};
   const engine=createProactive({store,media,makeProvider:()=>({complete:async input=>{assert.match(input[0].content,/可分享风景图/);return JSON.stringify({send:true,media:{action:'search',query:'rain'},content:'想起你说的书。'+MESSAGE_BREAK+'我很喜欢那个故事里的雨夜。'});}}),onMessage:()=>notifications++});
   store.db.prepare('INSERT INTO proactive_state(character_id,value) VALUES(?,?)').run(c.id,JSON.stringify({idleSeq:u.seq,idleAt:Date.now()-1}));
   await engine.tick();const parts=store.messages(c.id).filter(m=>m.metadata.proactive);assert.equal(parts.length,2);assert.equal(parts[0].metadata.media,undefined);assert.equal(parts[1].metadata.media.id,'rain');assert.equal(parts[0].metadata.turnId,parts[1].metadata.turnId);assert.equal(notifications,1);assert.equal(engine.candidate(store.character(c.id)),null);engine.stop();store.db.close();

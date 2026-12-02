@@ -3,10 +3,10 @@ import {publicImageRequest,supportsPublicImageHosts,validImageHost} from './publ
 
 const inlineLimit=1000000,downloadLimit=4*1024*1024;
 const maxEncoded=4*Math.ceil(inlineLimit/3);
-const imageHosts=['upload.wikimedia.org','lain.bgm.tv','cdn.myanimelist.net','s4.anilist.co','static.wikia.nocookie.net',
+const imageHosts=['upload.wikimedia.org','lain.bgm.tv','cdn.myanimelist.net','s4.anilist.co','static.wikia.nocookie.net','media.fgo.wiki','static.atlasacademy.io',
   'img.moegirl.org.cn','img.moegirl.tw','i0.hdslb.com','i1.hdslb.com','i2.hdslb.com','upload-bbs.miyoushe.com',
-  'act-upload.mihoyo.com','upload-os-bbs.hoyolab.com','act-upload.hoyoverse.com','fastcdn.hoyoverse.com','raw.githubusercontent.com',
-  ...Array.from({length:4},(_,i)=>'ts'+(i+1)+'.mm.bing.net'), ...Array.from({length:10},(_,i)=>'p'+i+'.ssl.qhimgs1.com')];
+  'act-upload.mihoyo.com','upload-os-bbs.hoyolab.com','act-upload.hoyoverse.com','fastcdn.hoyoverse.com','raw.githubusercontent.com'];
+export const isPortraitThumbnailHost=host=>/^(?:tse?[1-4]\.mm\.bing\.net|tse[1-4]-mm\.cn\.bing\.net|p\d\.ssl\.qhimgs1\.com)$/.test(host);
 const noImage='没找到可用的角色头像。可以上传图片，或点击「AI 生成头像」。';
 
 function avatarMime(bytes){
@@ -20,10 +20,10 @@ function avatarMime(bytes){
   return null;
 }
 
-function permittedUrl(value){
+export function permittedPortraitUrl(value){
   const url=new URL(value);
   if(url.protocol!=='https:'||url.port||url.username||url.password)return null;
-  if(imageHosts.includes(url.hostname))return url;
+  if(imageHosts.includes(url.hostname)||isPortraitThumbnailHost(url.hostname))return url;
   if(url.hostname==='api.bgm.tv')return /^\/v0\/characters\/[1-9]\d*\/image$/.test(url.pathname)?url:null;
   return supportsPublicImageHosts&&validImageHost(url.hostname)?url:null;
 }
@@ -35,7 +35,7 @@ async function download(url,signal,request){
       await response.body?.cancel();
       const location=response.headers.get('location');
       if(!location||hop===2)return null;
-      url=permittedUrl(new URL(location,url));
+      url=permittedPortraitUrl(new URL(location,url));
       if(!url)return null;
       continue;
     }
@@ -71,7 +71,7 @@ export async function readProviderAvatar(value,signal,request=supportsPublicImag
       if(bytes.toString('base64')!==match[2])return {data:'',notice:noImage};
     }else{
       if(value.length>4096)return {data:'',notice:noImage};
-      const url=permittedUrl(value);
+      const url=permittedPortraitUrl(value);
       if(!url)return {data:'',notice:noImage};
       const timeout=AbortSignal.timeout(12000);
       bytes=await download(url,signal?AbortSignal.any([signal,timeout]):timeout,request);

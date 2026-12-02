@@ -1,6 +1,7 @@
 import {relationshipStore,relationshipRules} from './relationship.js';
 import {personaLimit} from './public/character-profile.js';
-import {generateCharacterDraft,characterSources,draftBrief} from './character-draft.js';
+import {drawingTag} from './visual-identity.js';
+import {generateCharacterDraft,characterSources,draftBrief,retryDraftPortrait} from './character-draft.js';
 import http from 'node:http';
 import {trackingStore} from './tracking.js';
 import {usageLedger} from './usage.js';
@@ -19,7 +20,9 @@ import {currentEnvironment} from './capabilities.js';
 import {transcribe,synthesize,requireSpeech} from './audio.js';
 import {createProactive,validateProactive} from './proactive.js';
 import {createMedia} from './media.js';
+import {chatReply} from './chat-images.js';
 import {createSocial} from './social.js';
+import {createGroups} from './groups.js';
 import {windowsNotifier} from './desktop/notifications.js';
 
 const root=dirname(fileURLToPath(import.meta.url));
@@ -27,12 +30,17 @@ const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const text=(v,max,required=false)=>{ if(typeof v!=='string' || v.length>max || (required&&!v.trim())) throw fail(`请填写有效内容（最多 ${max} 字）。`); return v.trim(); };
 function avatar(v) { if(['lin','xia','shen','moon',''].includes(v)) return ''; if(typeof v==='string' && v.length<1400000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)) return v; throw fail('头像需为小于 1 MB 的 PNG、JPG 或 WebP 图片。'); }
 function player(v) {return {name:text(v.name,40,true),persona:text(v.persona,3000),avatar:avatar(v.avatar || '')};}
+function characterDrawingTag(value){
+  const input=text(value??'',128),tag=drawingTag(input);
+  if(input&&!tag)throw fail('请只填一个英文角色标签，例如 murasaki_shikibu_(fate)。');
+  return tag;
+}
 function portraitRequest(body){
   const c=body.character||{};
-  const character={name:text(c.name??'',40),origin:text(c.origin??'',150),tagline:text(c.tagline??'',100),persona:text(c.persona??'',personaLimit),greeting:text(c.greeting??'',1500),
+  const character={name:text(c.name??'',40),origin:text(c.origin??'',150),appearance:text(c.appearance??'',2200),characterTag:characterDrawingTag(c.characterTag),tagline:text(c.tagline??'',100),persona:text(c.persona??'',personaLimit),greeting:text(c.greeting??'',1500),
     speechExamples:exampleFields({speechExamples:c.speechExamples??[]}).speechExamples,avatar:avatar(c.avatar??'')};
   const brief=draftBrief({mode:'manual',...body.brief}),extra=text(body.extra??'',2000);
-  const descriptions=[character.name,character.tagline,character.persona,character.greeting,...character.speechExamples,extra,
+  const descriptions=[character.name,character.tagline,character.appearance,character.characterTag,character.persona,character.greeting,...character.speechExamples,extra,
     brief.idea,brief.extra,...brief.speechExamples,...Object.values(brief.choices)];
   if(!character.avatar&&!descriptions.some(value=>value&&value!=='暂时没想好'))throw fail('请先填写一点人物设定或头像描述。');
   return {character,brief,extra};
@@ -64,11 +72,12 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
   const controllers=new Set();
   let backgroundTimer, backgroundRun, closed=false;
   const social=createSocial({...socialOptions, store, media, makeProvider:metered});
+  const groups=createGroups({store,makeProvider:metered,media});
   const proactive=createProactive({store,tracking,media,makeProvider:(a,s)=>metered(a,s,'proactive'),isBusy:id=>busy.has(id),onMessage:async(c,m,p,presence)=>{
     if(p.notifications&&!(presence.characterId===c.id&&presence.visible&&Date.now()-presence.at<45000))await notify(c,m);
   },onSchedule:reschedule});
   function nextBackgroundDelay() {
-    const delays=[proactive.nextDelay(),social.nextDelay()].filter(delay=>delay>0);
+    const delays=[proactive.nextDelay(),social.nextDelay(),groups.nextDelay()].filter(delay=>delay>0);
     return delays.length?Math.min(...delays):0;
   }
   function reschedule() {
@@ -77,7 +86,7 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
   function tickBackground() {
     if (closed) return Promise.resolve();
     if (!backgroundRun) {
-      backgroundRun=Promise.resolve().then(()=>Promise.allSettled([proactive.tick(),social.tick()]))
+      backgroundRun=Promise.resolve().then(()=>Promise.allSettled([proactive.tick(),social.tick(),groups.tick()]))
         .then(([contact, feed])=>{
           if (closed) return;
           if (contact.status==='rejected') console.warn('本轮主动联系执行失败，稍后将按排期再试。');
@@ -89,7 +98,10 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
   }
   function startProactive() {
     if (backgroundTimer || closed) return;
-    backgroundTimer=setInterval(tickBackground,15000);
+    backgroundTimer=setInterval(()=>{
+      if(backgroundRun)void social.tick(true).catch(()=>console.warn('玩家动态互动暂未完成，将按排期重试。'));
+      else tickBackground();
+    },15000);
     backgroundTimer.unref?.();
     tickBackground();
   }
@@ -115,7 +127,7 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
       const lastMessage=preview||(last?.metadata?.media?'['+last.metadata.media.label+']':'');
       return {...c,lastMessage,memoryCount:store.memories(c.id).length};
     });
-    return {settings:{...settings,media:media.config(),proactive:proactive.config(),api:{...settings.api,apiKey:undefined,hasKey:Boolean(settings.api.apiKey)}},characters};
+    return {settings:{...settings,media:media.config(),proactive:proactive.config(),api:{...settings.api,apiKey:undefined,hasKey:Boolean(settings.api.apiKey)}},characters,groups:groups.list()};
   };
   const server=http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
@@ -127,6 +139,24 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
       const url=new URL(req.url,`http://${host}`), path=url.pathname;
       if(req.headers.origin && req.headers.origin!==`http://${host}`)throw fail('不允许跨站请求。',403);
       if(path.startsWith('/api/') && req.method!=='GET' && req.headers['x-companion']!=='1')throw fail('请求来源无效。',403);
+      if(path==='/api/groups'&&req.method==='GET')return json(res,groups.list());
+      if(path==='/api/groups'&&req.method==='POST')return json(res,groups.save(await readBody(req)),201);
+      const groupRoute=path.match(/^\/api\/groups\/([\w-]+)(?:\/(messages|retry))?$/);
+      if(groupRoute){
+        const [,id,action]=groupRoute;
+        if(!action&&req.method==='GET')return json(res,groups.history(id,url.searchParams.has('before')?Number(url.searchParams.get('before')):null));
+        if(!action&&req.method==='PUT')return json(res,groups.save(await readBody(req),id));
+        if(!action&&req.method==='DELETE'){
+          const result=groups.dissolve(id);
+          reschedule();
+          return json(res,result);
+        }
+        if(action&&req.method==='POST'){
+          if(action==='messages')groups.send(id,await readBody(req));else groups.retry(id);
+          void groups.run(id).then(reschedule).catch(()=>{});
+          return json(res,groups.history(id),202);
+        }
+      }
       if(path==='/api/media/workflow'&&req.method==='GET')return json(res,media.workflow());
       if(path==='/api/media/settings'&&req.method==='PUT')return json(res,media.configure(await readBody(req,8*1024*1024)));
       function stickerOwner(){
@@ -230,7 +260,7 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
       }
       if(path==='/api/preferences' && req.method==='PUT') {
         const b=await readBody(req),s=store.settings();
-        for(const k of ['webSearch','readUrl','thinking','showReasoning','autoMemory','naturalChat','trackProgress','relationshipUpdates'])if(k in b){if(typeof b[k]!=='boolean')throw fail('开关格式错误。');s.api[k]=b[k];}
+        for(const k of ['webSearch','readUrl','thinking','showReasoning','showConsulted','autoMemory','naturalChat','trackProgress','relationshipUpdates'])if(k in b){if(typeof b[k]!=='boolean')throw fail('开关格式错误。');s.api[k]=b[k];}
         if('sendKey' in b){if(!['enter','modifier'].includes(b.sendKey))throw fail('发送快捷键无效。');s.api.sendKey=b.sendKey;}
         if('messageSize' in b){if(!['standard','large'].includes(b.messageSize))throw fail('聊天字号无效。');s.api.messageSize=b.messageSize;}
         if('thinkingEffort' in b){if(!['low','high','max'].includes(b.thinkingEffort))throw fail('思考强度无效。');s.api.thinkingEffort=b.thinkingEffort;}
@@ -268,15 +298,20 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
         const p=metered(store.settings().api,undefined,'test');
         await p.complete([{role:'user',content:'Reply with OK.'}],{maxTokens:128});return json(res,{ok:true});
       }
-      if((path==='/api/character-draft'||path==='/api/character-avatar')&&req.method==='POST'){
+      if(['/api/character-draft','/api/character-avatar','/api/character-avatar/search'].includes(path)&&req.method==='POST'){
         const body=await readBody(req),config=store.settings().api;
-        if(!config.apiKey||!config.model)throw fail('请先连接 API 并选择模型。');
+        const search=path==='/api/character-avatar/search';
+        if(!search&&(!config.apiKey||!config.model))throw fail('请先连接 API 并选择模型。');
         const portrait=path==='/api/character-avatar';
-        if(activeCreationRequests.has(path))throw fail(portrait?'头像正在生成，请稍候。':'角色草稿正在生成，请稍候。',409);
+        if(activeCreationRequests.has(path))throw fail(search?'正在查找头像，请稍候。':portrait?'头像正在生成，请稍候。':'角色草稿正在生成，请稍候。',409);
         const controller=new AbortController(),{signal}=controller;
         activeCreationRequests.add(path);controllers.add(controller);
         res.on('close',()=>{if(!res.writableEnded)controller.abort();});
         try{
+          if(search){
+            const p=config.apiKey&&config.model?metered({...config,thinking:false,webSearch:false,readUrl:false},signal,'character'):null;
+            return json(res,await retryDraftPortrait(body,p,signal,fetchAvatar));
+          }
           if(portrait){
             const p=metered({...config,thinking:false,webSearch:false,readUrl:false},signal,'drawingPrompt');
             return json(res,{avatar:await media.drawAvatar(portraitRequest(body),p,config,signal)});
@@ -286,8 +321,15 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
       }
       if(path==='/api/characters' && req.method==='POST') {
         const body=await readBody(req);
-        const c={id:randomUUID(),name:text(body.name,40,true),origin:text(body.origin??'',150),tagline:text(body.tagline || '',100),persona:text(body.persona,personaLimit,true),...exampleFields(body),greeting:text(body.greeting || '',1500),avatar:avatar(body.avatar || ''),color:['sage','rose','blue','plum'].includes(body.color)?body.color:'plum',playerOverride:null,sources:characterSources(body.sources),proactiveEnabled:body.proactiveEnabled===true};
-        store.saveCharacter(c);for(const line of naturalParts(c.greeting,store.settings().api.naturalChat))store.addMessage(c.id,'assistant',line,{greeting:true,dialogueFormatted:true});reschedule();return json(res,c,201);
+        const c={id:randomUUID(),name:text(body.name,40,true),origin:text(body.origin??'',150),appearance:text(body.appearance??'',2200),characterTag:characterDrawingTag(body.characterTag),tagline:text(body.tagline || '',100),persona:text(body.persona,personaLimit,true),...exampleFields(body),greeting:text(body.greeting || '',1500),avatar:avatar(body.avatar || ''),color:['sage','rose','blue','plum'].includes(body.color)?body.color:'plum',playerOverride:null,sources:characterSources(body.sources),proactiveEnabled:body.proactiveEnabled===true};
+        const greetings=naturalParts(c.greeting,store.settings().api.naturalChat);
+        store.db.exec('BEGIN');
+        try {
+          store.saveCharacter(c);
+          for(const line of greetings)store.addMessage(c.id,'assistant',line,{greeting:true,dialogueFormatted:true});
+          store.db.exec('COMMIT');
+        } catch(error) {store.db.exec('ROLLBACK');throw error;}
+        reschedule();return json(res,c,201);
       }
       const match=path.match(/^\/api\/characters\/([^/]+)(?:\/(messages|memories|chat|context|attachments|speech|proactive|tracking|relationship|social)(?:\/([^/]+))?)?$/);
       if(match) {
@@ -338,7 +380,9 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
         if(!resource && req.method==='PUT') {
           const b=await readBody(req);
           const updated={...c};
-          for(const [key,max] of Object.entries({name:40,origin:150,tagline:100,persona:personaLimit,greeting:1500}))if(key in b)updated[key]=text(b[key],max,['name','persona'].includes(key));
+          for(const [key,max] of Object.entries({name:40,origin:150,appearance:2200,tagline:100,persona:personaLimit,greeting:1500}))if(key in b)updated[key]=text(b[key],max,['name','persona'].includes(key));
+          if('characterTag' in b)updated.characterTag=characterDrawingTag(b.characterTag);
+          if((updated.name!==c.name||updated.origin!==c.origin)&&updated.characterTag===c.characterTag)updated.characterTag='';
           if('examples' in b||'speechExamples' in b){
             delete updated.speechExamples;
             Object.assign(updated,exampleFields(b));
@@ -410,15 +454,15 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
             const through=store.summary(id)?.through_seq||0;
             const liveHistory=await files.hydrate(id,store.messages(id).filter(m=>m.seq>through&&m.role!=='notice'),settings.api,controller.signal,message=>emit('status',{message}));
             const environment=currentEnvironment(b.timeZone,b.timezoneOffset);
-            const context=await prepareContext(store,c,settings,(messages,options)=>p.complete(messages,{...options,purpose:options?.purpose||'summary'}),data=>emit('compact',data),liveHistory,environment,tracking.list(id).filter(t=>{const q=userMessage.content;return /那|之前|结果|进展|后来/.test(q)||[...t.title].some((_,i)=>q.includes(t.title.slice(i,i+2))&&t.title.slice(i,i+2).length===2);}).slice(0,4));
+            const context=await prepareContext(store,c,settings,(messages,options)=>p.complete(messages,{...options,purpose:options?.purpose||'summary'}),data=>emit('compact',data),liveHistory,environment,tracking.list(id).filter(t=>{const q=userMessage.content;return /那|之前|结果|进展|后来/.test(q)||[...t.title].some((_,i)=>q.includes(t.title.slice(i,i+2))&&t.title.slice(i,i+2).length===2);}).slice(0,4),media.choices('',id).actions.length>1);
             emit('context',context.stats);
             const turnId=randomUUID(),parts=[];let current='';
             const commitPart=(metadata={})=>{if(controller.signal.aborted||!current.trim())return;const saved=store.addMessage(id,'assistant',current.trim(),{dialogueFormatted:true,turnId,turnIndex:parts.length,...metadata});parts.push(saved);emit('reply',{message:saved});current='';};
             const splitter=messageSplitter(text=>{if(controller.signal.aborted)return;if(!current&&text)emit('part',{});current+=text;emit('delta',{text});},()=>commitPart(),settings.api.naturalChat);
             const planner=metered({...settings.api,thinking:false,webSearch:false,readUrl:false},controller.signal,'mediaPlan',id);
-            const picture=await media.chat(planner,c,liveHistory,controller.signal,message=>emit('status',{message}),settings.api);
-            if(picture)splitter.push(picture.caption);
-            const result=picture?{content:picture.caption,metadata:{media:picture.asset},finishReason:'stop'}:await p.stream(context.messages,text=>splitter.push(text),event=>emit(event.type,event));
+            const result=await chatReply({provider:p,messages:context.messages,history:liveHistory,
+              chooseImage:offered=>media.chat(planner,c,liveHistory,controller.signal,message=>emit('status',{message}),settings.api,offered),
+              onText:text=>splitter.push(text),onEvent:event=>emit(event.type,event)});
             if(controller.signal.aborted)throw new DOMException('已停止','AbortError');
             splitter.end();
             // Provider annotation offsets refer to the entire output. Preserve source links without false inline positions for multi-bubble turns.
@@ -457,13 +501,13 @@ export function createApp({store=createStore(), allowTestHost=false, loadAsset=f
       }
       if(path.startsWith('/api/'))throw fail('接口不存在。',404);
       if(req.method!=='GET')throw fail('不支持此请求。',405);
-      const staticFiles={'/':'index.html','/app.js':'app.js','/dialogue.js':'dialogue.js','/media-ui.js':'media-ui.js','/comfy-workflow.js':'comfy-workflow.js','/chat-features.js':'chat-features.js','/proactive-ui.js':'proactive-ui.js','/companion-ui.js':'companion-ui.js','/character-studio.js':'character-studio.js','/studio-chapters.js':'studio-chapters.js','/character-profile.js':'character-profile.js','/unread-ui.js':'unread-ui.js','/social-ui.js':'social-ui.js','/style.css':'style.css','/studio.css':'studio.css','/social.css':'social.css','/avatars.svg':'avatars.svg'};
+      const staticFiles={'/':'index.html','/app.js':'app.js','/dialogue.js':'dialogue.js','/media-ui.js':'media-ui.js','/comfy-workflow.js':'comfy-workflow.js','/chat-features.js':'chat-features.js','/proactive-ui.js':'proactive-ui.js','/companion-ui.js':'companion-ui.js','/character-studio.js':'character-studio.js','/studio-chapters.js':'studio-chapters.js','/character-profile.js':'character-profile.js','/unread-ui.js':'unread-ui.js','/group-ui.js':'group-ui.js','/social-ui.js':'social-ui.js','/style.css':'style.css','/studio.css':'studio.css','/social.css':'social.css','/avatars.svg':'avatars.svg'};
       const file=staticFiles[path];if(!file)throw fail('页面不存在。',404);
       const bytes=await loadAsset(file);
       res.writeHead(200,{'Content-Type':{'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'}[extname(file)]});res.end(bytes);
     }catch(error){if(!res.headersSent)json(res,{error:error.message || '操作失败，请重试。'},error.status || 400);else res.end();}
   });
-  return {server,store,proactive,social,startProactive,tickBackground,close:()=>{closed=true;clearInterval(backgroundTimer);proactive.stop();social.stop();for(const c of controllers)c.abort();server.close();}};
+  return {server,store,proactive,social,startProactive,tickBackground,close:()=>{closed=true;clearInterval(backgroundTimer);proactive.stop();social.stop();groups.stop();for(const c of controllers)c.abort();server.close();}};
 }
 
 async function startLocal() {

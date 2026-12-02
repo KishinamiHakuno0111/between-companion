@@ -181,5 +181,17 @@ export function createMediaUI({api,esc,toast,character}){
     const b=e.target.closest('[data-collect-media]');if(!b)return;
     try{await api('/api/media/'+b.dataset.collectMedia+'/favorite',{method:'PUT',body:{saved:true}});toast('已存入我的表情');}catch(error){toast(error.message);}
   });
-  return {markup,bind,open,close};
+  function mentionMenu(button,people,pick){
+    if(!people.length)return;
+    const menu=createPopup(button,'sticker-context mention-menu','提及群成员');
+    menu.innerHTML=people.map(c=>`<button type="button" data-person="${esc(c.id)}">@ ${esc(c.name)}</button>`).join('');
+    reposition=()=>{
+      if(!button.isConnected||!button.getClientRects().length){close();return;}
+      const rect=button.getBoundingClientRect();
+      position(rect.left,rect.bottom+4+menu.offsetHeight>innerHeight?rect.top-menu.offsetHeight-4:rect.bottom+4);
+    };
+    reposition();menu.firstElementChild.focus({preventScroll:true});
+    menu.onclick=e=>{const option=e.target.closest('[data-person]');if(option){close();pick(option.dataset.person);}};
+  }
+  return {markup,bind,open,close,mentionMenu};
 }

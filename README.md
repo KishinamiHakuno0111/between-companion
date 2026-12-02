@@ -2,9 +2,9 @@
 
 一个可以接入自己 API 的陪伴式聊天工具。设定角色、聊日常，让每个角色拥有独立的对话和记忆。支持 DeepSeek 官方与 OpenAI 兼容接口，提供 Windows 和 Android 独立版。
 
-**0.7.0** 新增角色动态广场。角色可以发布日常、给彼此和玩家点赞、在评论下接话。你也可以用三种方式创建角色，填写作品来源和说话示例，按角色设置发图频率。配置 ComfyUI 后，角色可以在聊天中生成图片。[角色创建说明](docs/CHARACTER-STUDIO.md) · [记忆与聊天](docs/COMPANION.md) · [主动联系](docs/PROACTIVE.md)
+**0.8.3** 支持把多位角色邀请到同一个群聊。群成员会依次接话，你可以 @ 某位成员，也可以在群里收到角色生成或找到的图片。创建角色时可联网查找头像、填写作品来源与绘图特征。[角色创建说明](docs/CHARACTER-STUDIO.md) · [记忆与聊天](docs/COMPANION.md) · [主动联系](docs/PROACTIVE.md)
 
-**下载安装包**　[Windows 64 位 EXE](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/Between-0.7.0-Windows-x64.exe) · [Android APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/between-0.7.0-android.apk)
+**下载安装包**　[Windows 64 位 EXE](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.8.3/Between-0.8.3-Windows-x64.exe) · [Android APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.8.3/between-0.8.3-android.apk)
 
 Windows 下载后双击；Android 下载后安装。**不用下载整个项目，也不用安装编程环境。**
 
@@ -30,7 +30,7 @@ Windows 下载后双击；Android 下载后安装。**不用下载整个项目�
 
 Windows 64 位独立版：双击下载好的 EXE，自动启动后端并打开浏览器，无需安装 Node.js。使用时保留后台窗口；关闭窗口或按 Ctrl+C 退出。升级前先关闭旧版后台，EXE 放在原目录即可沿用旁边的 `data`。本版修复聊天发送、回复完成和记忆更新时的列表闪烁；旧版正在运行时会提示先退出，避免打开旧界面。
 
-Android 手机独立版见 [Android 安装说明](android/README.md)，[点击下载 APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.7.0/between-0.7.0-android.apk)。手机无需运行电脑服务，数据与桌面版独立。新版 APK 使用原签名，可直接覆盖安装保留记录，不要先卸载。
+Android 手机独立版见 [Android 安装说明](android/README.md)，[点击下载 APK](https://github.com/KishinamiHakuno0111/between-companion/releases/download/v0.8.3/between-0.8.3-android.apk)。手机无需运行电脑服务，数据与桌面版独立。新版 APK 使用原签名，可直接覆盖安装保留记录，不要先卸载。
 
 安装 Node.js 24 或更高版本，然后双击 `start.cmd` 或 `Start.bat`，服务就绪后会自动打开默认浏览器。也可在本目录执行：
 
@@ -135,6 +135,6 @@ npm test
 
 聊天渲染回归：PowerShell 中设置 `$env:QA_RENDER='1'`、`$env:QA_PORT='3215'` 后运行 `node test/preview-server.js`，在页面顶部点击「运行渲染回归测试」。测试使用临时数据库，验证历史节点和流式气泡复用、记忆通知、向上阅读不被拉到底部、底部跟随、停止与重试、角色切换。已在 1280px 桌面和 390px 手机窄屏通过；窄屏测试不代替 Android 真机键盘测试。
 
-Windows 构建：进入 `desktop` 后运行 `npm ci`，设置 `$env:BETWEEN_EXE_OUTPUT='../此间-0.7.0.exe'`，执行 `npm run build` 与 `npm test`。构建需要 Windows x64 Node.js 24，产物包含运行时、前端和 Node.js 许可证，不包含 `data` 或测试资源。
+Windows 构建：进入 `desktop` 后运行 `npm ci`，设置 `$env:BETWEEN_EXE_OUTPUT='../此间-0.8.3.exe'`，执行 `npm run build` 与 `npm test`。构建需要 Windows x64 Node.js 24，产物包含运行时、前端和 Node.js 许可证，不包含 `data` 或测试资源。
 
 主要文件：`server.js`（HTTP 与 CRUD/聊天）、`core.js`（数据库/上下文/记忆/摘要）、`provider.js`（协议与流式解码）、`public/`（界面）。

@@ -17,11 +17,11 @@ await build({entryPoints:[resolve(root,'entry.js')],outfile:resolve(work,'app.cj
   define:{'import.meta.url':'__betweenModuleUrl','globalThis.BETWEEN_EMBEDDED':'true'},
   banner:{js:"const __betweenModuleUrl = require('node:url').pathToFileURL(__filename).href;"},
 });
-const assets=Object.fromEntries(['index.html','app.js','dialogue.js','media-ui.js','comfy-workflow.js','chat-features.js','proactive-ui.js','companion-ui.js','character-studio.js','studio-chapters.js','character-profile.js','social-ui.js','unread-ui.js','style.css','studio.css','social.css'].map(name=>[`public/${name}`,resolve(root,'../public',name)]));
+const assets=Object.fromEntries(['index.html','app.js','dialogue.js','media-ui.js','comfy-workflow.js','chat-features.js','proactive-ui.js','companion-ui.js','character-studio.js','studio-chapters.js','character-profile.js','social-ui.js','group-ui.js','unread-ui.js','style.css','studio.css','social.css'].map(name=>[`public/${name}`,resolve(root,'../public',name)]));
 const license=resolve(root,'licenses/node-LICENSE.txt');await readFile(license);assets['licenses/Node.txt']=license;
-const config={main:resolve(work,'app.cjs'),output:resolve(work,'app.blob'),disableExperimentalSEAWarning:true,useSnapshot:false,useCodeCache:false,assets};
+const config={main:'app.cjs',output:resolve(work,'app.blob'),disableExperimentalSEAWarning:true,useSnapshot:false,useCodeCache:false,assets};
 await writeFile(resolve(work,'sea-config.json'),JSON.stringify(config,null,2));
-execFileSync(process.execPath,['--experimental-sea-config',resolve(work,'sea-config.json')],{stdio:'inherit'});
+execFileSync(process.execPath,['--experimental-sea-config','sea-config.json'],{cwd:work,stdio:'inherit'});
 
 function crc32(data){let crc=0xffffffff;for(const byte of data){crc^=byte;for(let k=0;k<8;k++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
 function chunk(type,data){const name=Buffer.from(type),size=Buffer.alloc(4),crc=Buffer.alloc(4);size.writeUInt32BE(data.length);crc.writeUInt32BE(crc32(Buffer.concat([name,data])));return Buffer.concat([size,name,data,crc]);}

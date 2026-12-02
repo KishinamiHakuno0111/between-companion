@@ -4,6 +4,33 @@ import {exampleFields} from './natural.js';
 import {personaLimit,profileDepths} from './public/character-profile.js';
 import {servantProfile} from './servant-profile.js';
 import {estimateTokens} from './core.js';
+import {completeObject,parseObject} from './structured.js';
+import {researchedTag,visualReference} from './visual-identity.js';
+import {avatarImagePart} from './avatar-vision.js';
+
+export async function retryDraftPortrait({name,work,hint,sources},provider,signal,fetchAvatar){
+  name=typeof name==='string'?name.trim():'';
+  work=typeof work==='string'?work.trim():'';
+  if(!name||name.length>40)throw new Error('请输入 1 至 40 字的角色姓名。');
+  if(work.length>150)throw new Error('角色来源最多 150 字。');
+  const validNames=value=>Array.isArray(value)?value.filter(s=>typeof s==='string'&&s.trim()&&s.length<=100).map(s=>s.trim()).slice(0,8):[];
+  const same=hint?.name===name&&hint.work===work;
+  let aliases=same?validNames(hint.aliases):[];
+  let servantClass=same&&typeof hint.servantClass==='string'?hint.servantClass.slice(0,50):'';
+  if(provider){
+    const input=[{role:'system',content:'为头像检索确认公开角色身份。只返回 JSON，aliases 为这位角色本人常用的中日英文检索名数组，work 为作品名，servantClass 为已明确的 FGO 职阶。不得混入同名人物、不同形态、玩家设定或候选图片网址。未知用空字符串或空数组。'},
+      {role:'user',content:JSON.stringify({name,work,aliases,servantClass})}];
+    try{
+      const terms=await completeObject(provider,input,{signal,maxTokens:260,purpose:'character',validate:v=>Array.isArray(v.aliases)});
+      aliases=[...new Set([...aliases,...validNames(terms.aliases)])].slice(0,8);
+      if(!work&&typeof terms.work==='string')work=terms.work.trim().slice(0,150);
+      if(!servantClass&&typeof terms.servantClass==='string')servantClass=terms.servantClass.trim().slice(0,50);
+    }catch{signal.throwIfAborted();}
+  }
+  const found=await findDraftPortrait({name,work,aliases,servantClass,query:name,sources:characterSources(sources)},signal,fetchAvatar);
+  signal.throwIfAborted();
+  return {avatar:found?.data||'',avatarSource:found?.source||null,notice:found?.data?'已找到角色头像。':'这次没找到可用头像，可以再次查找。'};
+}
 
 export function characterSources(value){
   if(!Array.isArray(value))return [];
@@ -42,6 +69,8 @@ const draftInstructions = `你是角色设定编辑器，用中文为玩家写�
 以普通分节文本回答，每个标题单独一行，正文从下一行开始。
 【姓名】仅写一个适合直接显示在聊天列表中的主名。保留正式名字自带的形态限定词；其他称呼写入【检索别名】，如何称呼这个人的说明写入【人物设定】。
 【一句话介绍】用一个具体细节让人记住这个角色。
+【外貌特征】为绘图单独写可直接辨认此人的外貌。先写明确的作品、职阶或形态，再具体写发色、发型及挑染位置、眼睛、肤色、脸部标记、标志性配饰与其形状位置、该形态服装轮廓和配色。区别固定特征和可换衣物。给出对应的英文可视特征 tags。以该版本的立绘或设定资料为据，未知留白；原创人物按玩家设定设计。
+【角色绘图标签】已有作品角色填一个 Gelbooru 或 Danbooru 实际使用的英文角色名标签，保留必要的作品及形态限定词；不得从中文自行翻译拼造。无法确认或原创就留空。
 【人物设定】这是主体。已有角色先点明具体作品与版本（历史人物注明时代），简述有根据的重要人物关系，再写出能把此人与同作品其他角色区分开的身份、欲望与矛盾，给出一次能说明问题的选择。按所选详略展开。区分原作事实、角色本人的说法和为了聊天作的合理延展；避免复制资料原文或编造原作引语。
 【开场白】直接写这个人第一次开口会说的话，台词外层不加引号。
 【说话示例】原创 3～5 段日常对话，场景、情绪各异，通过节奏与措辞体现个性。每段用“我：”和“TA：”标出双方，不同例句之间空一行。保留玩家原句的口吻，不把新写的话当作原作引语。
@@ -54,6 +83,7 @@ const fieldLabels={
   tagline:['一句话介绍','一句话简介','简介','角色简介'],
   persona:['人物设定','角色设定','人设','人物小传','角色描述','详细设定'],
   greeting:['开场白','开场','初次问候','问候语'],
+  appearance:['外貌特征','外貌设定'],characterTag:['角色绘图标签','角色标签'],
   samples:['说话示例','说话例句','对话示例','台词示例','语气示例'],
   kind:['角色类型','人物类型'],work:['所属作品','作品或出处','作品','出处'],
   aliases:['检索别名','检索名','别名'],servantClass:['职阶'],evidence:['资料笔记'],clarification:['需要澄清','澄清问题']
@@ -197,6 +227,32 @@ async function expandProfile(provider,brief,fields,sources,options,lore,config){
   }));
 }
 
+async function checkVisualReference(provider,config,character,brief,portrait,signal){
+  const wiki='https://safebooru.donmai.us/wiki_pages/'+encodeURIComponent(character.characterTag);
+  let reference;
+  try{reference=avatarImagePart(config,portrait?.data,signal);}catch{signal?.throwIfAborted();}
+  const catalog=visualReference(character.characterTag);
+  const text=JSON.stringify({name:character.name,work:character.origin,characterTag:character.characterTag,tagWiki:wiki,catalog,
+    playerRequest:brief.idea,draft:character.appearance});
+  const messages=[{role:'system',content:'为画师填写作品角色的视觉设定卡。查对应形态的官方立绘、角色的标签条目。条目无法打开时换用其他来源，如 Mooncell 或 Atlas Academy 同职阶灵基的立绘。弄清发色及挑染位置、刘海和发梢轮廓、眼睛、配饰、该套服装，避免混入其他形态。头像如有只作局部参考。玩家明确指定的造型改动要保留。只返回 JSON {"features":["每项一句中文，写清确认的固定外貌特征"],"outfit":["该形态可见的一项服饰细节"],"tags":["一个小写英文外观 tag"]}。各数组只填可直接画出来的特征，缺乏证据的项省略。禁止加入核查过程、HTTP 状态、引文、画师名、评价、Markdown 或待核实项。'},
+    {role:'user',content:reference?[{type:'text',text},reference]:text}];
+  messages[0].content+=' catalog 是已按英文角色标签精确匹配的常见外貌和服装。用它逐项交叉核对并翻译，特别区分 parted bangs（分开的刘海）与 blunt bangs（齐刘海）。若图集混含不同造型，只选属于指定立绘的特征。缺乏更具体的立绘依据时，不得把与 catalog 冲突的猜测写回。';
+  try{
+    const reply=await provider.stream(messages,()=>{},()=>{},draftOptions(config,messages,{signal,purpose:'character',maxTokens:800}));
+    const links=characterSources([...(reply.metadata?.citations||[]),...(reply.metadata?.consulted||[])]);
+    if(!reference&&!links.length&&!catalog)return null;
+    const result=parseObject(reply.content,v=>['features','outfit','tags'].every(k=>Array.isArray(v[k])));
+    const items=list=>list.filter(s=>typeof s==='string'&&s.trim().length<=180&&!/未核实|资料|来源|无法确认|草稿|https?:|403|\*\*/i.test(s)).map(s=>s.trim()).filter(Boolean).slice(0,24);
+    const features=items(result.features),outfit=items(result.outfit);
+    const tags=items(result.tags).filter(s=>/^[a-z0-9][a-z0-9 _'-]{0,64}$/.test(s));
+    if(features.length+outfit.length){
+      const appearance=[features.length&&features.join('；'),outfit.length&&'当前形态服装：'+outfit.join('；'),tags.length&&tags.join(', ')].filter(Boolean).join('\n\n');
+      return {appearance:appearance.slice(0,2200),sources:links};
+    }
+  }catch{signal?.throwIfAborted();}
+  return null;
+}
+
 export async function generateCharacterDraft({config,body,makeProvider,signal,fetchAvatar,findPortrait=findDraftPortrait}){
   const brief=draftBrief(body);
   if(brief.mode==='manual')throw new Error('请选择 AI 搜索与扩写或引导生成。');
@@ -205,6 +261,7 @@ export async function generateCharacterDraft({config,body,makeProvider,signal,fe
   const depth=brief.depth||'standard',detailed=depth==='detailed';
   const instructions=[draftInstructions,'人物介绍选择了'+profileDepths[depth].label+'档，最终正文目标为 '+profileDepths[depth].range+' 字。'+researchScope[depth],
     brief.useWeb?'使用网页搜索并实际打开与指定版本对应的人物条目。先读游戏内档案、官方设定及剧情文本，再用玩家资料库交叉核对；FGO 可查 Mooncell 对应职阶的角色详情、个人资料、宝具说明、个人空间语音和幕间，避免误取同名灵基。确认真名、别称和出处。优先阅读正文，勿把攻略评价当人物设定。保留玩家明确的改动。':'按输入扩写，没有核实的内容不要声称来自查阅的资料。'];
+  if(brief.useWeb)instructions.push('同一轮核对角色的对应版本立绘与外貌，并检索打开该角色的 booru 标签词条，核对作品、形态与英文拼写，将实际词条留在查阅来源中。');
   const messages=[{role:'system',content:instructions.join('\n')},{role:'user',content:JSON.stringify({brief})}];
   const provider=makeProvider({...config,thinking:false,webSearch:brief.useWeb,readUrl:brief.useWeb});
   let sources=[];
@@ -226,6 +283,7 @@ export async function generateCharacterDraft({config,body,makeProvider,signal,fe
   if(brief.mode==='idea'&&!brief.origin&&!fields.work&&fields.kind==='已有')missing.push('work');
   if(!fields.persona||fields.persona.length<(depth==='brief'?180:350))missing.push('persona');
   if(!fields.samples)missing.push('samples');
+  if(!fields.appearance)missing.push('appearance');
   if(missing.length){
     const writer=brief.useWeb?makeProvider({...config,thinking:false,webSearch:false,readUrl:false}):provider;
     const request='根据玩家要求与已有草稿，只补写这些部分：'+missing.map(key=>'【'+fieldLabels[key][0]+'】').join('、')+'。';
@@ -263,6 +321,8 @@ export async function generateCharacterDraft({config,body,makeProvider,signal,fe
   const work=brief.origin||(/^(?:无|未知|不详|原创|不适用)$/.test(fields.work)?'':(fields.work||'').split('\n')[0].trim().slice(0,150));
   character.origin=brief.origin||(brief.mode==='idea'?work:'');
   const original=/原创/.test(fields.kind||'')||(!fields.kind&&/原创|自创/.test(brief.idea));
+  character.appearance=(fields.appearance||'').slice(0,2200);
+  character.characterTag=original?'':await researchedTag(name,work,{aliases,candidate:fields.characterTag,form:fields.servantClass||''},sources,brief.useWeb,signal);
   const identifiable=!original&&name&&(/已有/.test(fields.kind||'')||work||aliases.length||sources.length||name===brief.idea.trim());
   const notes=[];
   if(partial)notes.push('部分章节未能生成，已保留完成的内容。');
@@ -273,16 +333,22 @@ export async function generateCharacterDraft({config,body,makeProvider,signal,fe
     // Only send public identity terms to image providers, never the player's free-form brief.
     const query=portraitQuery(brief.idea,name,work,aliases);
     try{
-      avatar=await findPortrait({name,work,query,sources,aliases},signal,fetchAvatar);
+      avatar=await findPortrait({name,work,query,sources,aliases,...(fields.servantClass&&{servantClass:fields.servantClass.trim()})},signal,fetchAvatar);
     }catch{signal?.throwIfAborted();}
   }
   signal?.throwIfAborted();
   if(avatar?.notice)notes.push(avatar.notice);
   else if(brief.autoAvatar&&!avatar?.data)notes.push(original?'原创角色可在草稿中生成或上传头像。':'没找到可用的角色头像，可以在草稿中生成或上传。');
+  if(brief.useWeb&&character.characterTag){
+    const checked=await checkVisualReference(provider,config,character,brief,avatar,signal);
+    if(checked){character.appearance=checked.appearance;sources=characterSources([...sources.slice(0,8),...checked.sources,...sources]);}
+  }
+  signal?.throwIfAborted();
   const source=avatar?.source||null;
   const links=source&&!sources.some(item=>item.url===safeWebUrl(source.url))
     ?characterSources([{url:source.url,title:'头像来源 · '+character.name},...sources]):sources;
   return {character:{...character,...mergeExamples(brief.speechExamples,speechSamples(fields.samples)),avatar:avatar?.data||'',
     sources:links},
+    portraitHint:{name,work:character.origin,aliases,servantClass:fields.servantClass||''},
     identity:brief.useWeb&&sources.length&&identifiable?{name,work}:null,notice:notes.join(' '),avatarSource:source};
 }

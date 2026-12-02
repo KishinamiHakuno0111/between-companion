@@ -9,6 +9,23 @@ function character(id){
   return {id,name:'キキ',images:{medium:'https://lain.bgm.tv/'+id+'.png'},infobox:[{key:'简体中文名',value:'琪琪'}]};
 }
 
+test('FGO 头像按职阶匹配，未确定版本时不取同名列表的第一张',async()=>{
+  const seen=[];
+  const request=async input=>{
+    const url=new URL(input);
+    if(url.hostname==='api.atlasacademy.io')return json(['rider','caster'].map((className,i)=>({
+      name:'紫式部',type:'normal',className,collectionNo:[291,237][i],face:'https://static.atlasacademy.io/CN/Faces/'+className+'.png'
+    })));
+    if(url.hostname==='static.atlasacademy.io'){seen.push(url.pathname);return new Response(png);}
+    return missing();
+  };
+  const subject={name:'紫式部',work:'Fate/Grand Order'};
+  assert.equal(await findDraftPortrait(subject,undefined,request),null);
+  const result=await findDraftPortrait({...subject,servantClass:'Caster'},undefined,request);
+  assert.equal(result.source.url,'https://apps.atlasacademy.io/db/CN/servant/237');
+  assert.deepEqual(seen,['/CN/Faces/caster.png']);
+});
+
 test('按中文别名检索并核对作品，不采用排在第一位的同名人物',async()=>{
   const images=[];
   const result=await findDraftPortrait({name:'琪琪',work:'魔女宅急便'},undefined,async(url,opts)=>{

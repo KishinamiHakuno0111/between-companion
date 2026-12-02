@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {assembleContext, estimateTokens, retrieveMemories} from './core.js';
 import {currentEnvironment} from './capabilities.js';
 import {completeObject} from './structured.js';
+import {offersImage,visualConversation,proactiveCaption} from './chat-images.js';
 
 export const proactiveDefaults={idleMinHours:6,idleMaxHours:12,continuationMinutes:3,dailyLimit:3,quietEnabled:true,quietStart:'22:00',quietEnd:'08:00',notifications:true};
 export function validateProactive(value) {
@@ -156,10 +157,14 @@ export function createProactive({store,makeProvider,media,tracking=trackingStore
           if(estimateTokens(request)>budget)throw new Error('主动联系上下文超过预算，请缩短人设。');
           const output=await completeObject(p,request,{maxTokens:1000,signal:controller.signal,validate:v=>typeof v.send==='boolean'&&typeof v.content==='string'&&v.content.length<=2000&&(!v.send||Boolean(v.content.trim()))});
           if(controller.signal.aborted||!store.character(c.id)?.proactiveEnabled||isBusy(c.id)||quietNow(config(),now()))continue;
-          let asset;
-          if(output.send&&output.media&&choice?.actions.includes(output.media.action)){
-            try{asset=await media.resolve(output.media,choice,controller.signal,undefined,{provider:p,api:settings.api,character:c,request:output.content});}
-            catch(error){if(controller.signal.aborted)throw error;}
+          let picture;
+          if(output.send){
+            if(output.media?.action!=='none'&&choice?.actions.includes(output.media?.action)){
+              picture=await media.deliver(output.media,choice,controller.signal,undefined,{provider:p,api:settings.api,character:c,request:output.content});
+            }else if(choice?.actions.length>1&&offersImage(output.content,visualConversation(history))){
+              picture=await media.chat(p,c,history,controller.signal,()=>{},settings.api,output.content,false);
+            }
+            output.content=proactiveCaption(output.content,picture,history);
           }
           if(controller.signal.aborted||!store.character(c.id)?.proactiveEnabled||isBusy(c.id)||quietNow(config(),now()))continue;
           const fresh=store.messages(c.id).filter(m=>m.role!=='notice');
@@ -178,7 +183,7 @@ export function createProactive({store,makeProvider,media,tracking=trackingStore
               const turnId=randomUUID(),parts=naturalParts(output.content,settings.api.naturalChat);
               for(const [index,part] of parts.entries()){
                 const metadata={proactive:task.kind,eventId:task.event?.id,turnId,dialogueFormatted:true};
-                if(asset&&index===parts.length-1)metadata.media=asset;
+                  if(picture?.asset&&index===parts.length-1)metadata.media=picture.asset;
                 const saved=store.addMessage(c.id,'assistant',part,metadata);
                 message??=saved;
               }

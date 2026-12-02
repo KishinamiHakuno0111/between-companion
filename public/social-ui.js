@@ -23,7 +23,6 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
   let backgroundRequest, timer;
   let authorId = null;
   let mine = false;
-  let followedPost = null;
   let saving = Promise.resolve();
 
   function time(value) {
@@ -85,7 +84,7 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
       note = '当前每个角色都关闭了发帖。开启任一角色，就能收到动态。';
       action = 'settings';
     } else {
-      note = '角色在 08:00–22:30 活动，首次发帖通常错开约 2–8 分钟。已有排队任务和活跃频率会影响实际时间。';
+      note = '角色在 08:00–22:30 活动，首次发帖通常错开约 2–8 分钟。玩家的新动态会优先安排几位角色阅读，点赞和评论会陆续出现。';
     }
     return `<div class="social-empty">${icon('social')}<h3>${esc(heading)}</h3><p>${esc(note)}</p>
       ${action ? `<button type="button" class="button secondary" data-social-action="${action}">${action === 'model' ? '连接模型' : '调整动态设置'}</button>` : ''}</div>`;
@@ -169,19 +168,22 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
 
   async function checkLatest() {
     // Continue the conversation in place when the player is reading an older post.
-    if (followedPost && scroll.scrollTop>4 && !page.hidden && !document.hidden && !request &&
+    if (scroll.scrollTop>4 && !page.hidden && !document.hidden && !request &&
         !backgroundRequest && !document.querySelector('dialog[open]')) {
-      const article=list.querySelector(`[data-post-id="${followedPost}"]`);
-      const rect=article?.getBoundingClientRect(), viewport=scroll.getBoundingClientRect();
-      if (rect && rect.bottom>viewport.top && rect.top<viewport.bottom) {
-        const current=new AbortController();
-        backgroundRequest=current;
-        try {
-          const post=await api('/api/social/posts/'+followedPost,{signal:current.signal});
-          if (backgroundRequest===current && JSON.stringify(post)!==JSON.stringify(feed.find(p=>p.id===post.id))) replacePost(post);
-        } catch { /* Retry when the post is next visible. */ }
-        finally { if (backgroundRequest===current) backgroundRequest=null; }
-      }
+      const viewport=scroll.getBoundingClientRect();
+      const visible=[...list.querySelectorAll('[data-post-id]')].filter(article=>{
+        const rect=article.getBoundingClientRect();
+        return rect.bottom>viewport.top && rect.top<viewport.bottom;
+      });
+      const current=new AbortController();
+      backgroundRequest=current;
+      try {
+        const posts=await Promise.all(visible.map(article=>api('/api/social/posts/'+article.dataset.postId,{signal:current.signal})));
+        if(backgroundRequest===current)for(const post of posts){
+          if(JSON.stringify(post)!==JSON.stringify(feed.find(p=>p.id===post.id)))replacePost(post,false);
+        }
+      }catch { /* Retry on the next visible check. */ }
+      finally {if(backgroundRequest===current)backgroundRequest=null;}
       return;
     }
     if (!canCheck() || backgroundRequest) return;
@@ -246,7 +248,7 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
 
   function scheduleChecks() {
     clearInterval(timer);
-    if (!page.hidden && !document.hidden) timer = setInterval(checkLatest, 45000);
+    if (!page.hidden && !document.hidden) timer = setInterval(checkLatest, 15000);
   }
   document.addEventListener('visibilitychange', () => { scheduleChecks(); checkLatest(); });
   window.addEventListener('focus', checkLatest);
@@ -271,11 +273,10 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
     },{label:'发布'});
     picked=mediaUI.bind(document.querySelector('#modalContent'));
   };
-  function replacePost(post) {
+  function replacePost(post,cancelCheck=true) {
     const index=feed.findIndex(p=>p.id===post.id);
     if (index<0 || page.hidden) return;
-    backgroundRequest?.abort();
-    backgroundRequest=null;
+    if(cancelCheck){backgroundRequest?.abort();backgroundRequest=null;}
     feed[index]=post;
     const node=list.querySelector(`[data-post-id="${post.id}"]`);
     if (node) node.outerHTML=postHTML(post,new Map(getCharacters().map(c=>[c.id,c])));
@@ -298,7 +299,6 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
         const targetName=target?.characterId?getCharacters().find(c=>c.id===target.characterId)?.name:'我';
         compose(replyTo?'回复'+(targetName||'评论'):'写评论',replyTo?'你的回复':'你的评论',600,async content=>{
           replacePost(await api(path+'/comments',{method:'POST',body:{content,replyTo}}));
-          followedPost=id;
           toast('评论已发布');
         },replyTo?target.content:post.content);
       }
@@ -323,7 +323,6 @@ export function createSocialUI({mediaUI,api, esc, avatar, icon, toast, openModal
     backgroundRequest = null;
     authorId = characterId;
     mine = own;
-    followedPost = null;
     feed = [];
     feedError = false;
     nextBefore = null;

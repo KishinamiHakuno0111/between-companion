@@ -36,12 +36,12 @@ export async function characterPlans(id,api){
     box.onclick=async e=>{const button=e.target.closest('[data-cancel-plan]');if(!button)return;button.disabled=true;try{await api(`/api/characters/${encodeURIComponent(id)}/proactive/${encodeURIComponent(button.dataset.cancelPlan)}`,{method:'DELETE'});await characterPlans(id,api);}catch(error){button.disabled=false;box.querySelector('h3').textContent=error.message;}};
   }catch{box.textContent='联系计划暂时无法读取。';}
 }
-export function startProactiveUI({api,getState,getActive,isSending,refresh,selectCharacter,updateMessages}){
+export function startProactiveUI({api,getState,getActive,isSending,canSwitch,refresh,selectCharacter,updateMessages}){
   let cursor=0,checking=false,pendingCharacter=null,lastTyping=0,lastPresence=0;
   const input=document.querySelector('#messageInput');
   async function presence(){try{await api('/api/proactive/presence',{method:'POST',body:{characterId:getActive(),visible:document.visibilityState==='visible'&&document.hasFocus(),typing:document.visibilityState==='visible'&&(Boolean(input.value.trim())||isSending()||Date.now()-lastTyping<30000)}});}catch{}}
   async function openCharacter(id){
-    if(isSending()){pendingCharacter=id;return;}
+    if(!canSwitch()){pendingCharacter=id;return;}
     await refresh();if(!getState().characters.some(c=>c.id===id))return;
     document.querySelector('dialog[open]')?.close();
     await selectCharacter(id);document.querySelector('#app').classList.remove('details-open');document.querySelector('#app').classList.add('mobile-chat');
@@ -53,9 +53,10 @@ export function startProactiveUI({api,getState,getActive,isSending,refresh,selec
   document.addEventListener('visibilitychange',()=>{presence();poll();});window.addEventListener('focus',()=>{presence();poll();});
   input.addEventListener('input',()=>{lastTyping=Date.now();if(Date.now()-lastPresence>1000){lastPresence=Date.now();presence();}});
   async function poll(){
-    if(checking||isSending())return;checking=true;
+    if(checking)return;checking=true;
     try{
-      if(pendingCharacter)await openCharacter(pendingCharacter);
+      if(pendingCharacter&&canSwitch())await openCharacter(pendingCharacter);
+      if(isSending())return;
       const change=await api(`/api/proactive/updates?after=${cursor}`);
       if(change.characters.length){await refresh();const id=getActive();if(change.characters.includes(id)){const messages=await api(`/api/characters/${encodeURIComponent(id)}/messages`);if(id===getActive()&&!isSending())updateMessages(messages);else return;}}
       cursor=change.cursor;

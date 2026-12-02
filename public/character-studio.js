@@ -461,7 +461,7 @@ export function characterStudio({openModal, api, settings, editDraft, icon}) {
       }
       if (signal.aborted || !dialog.open) return;
       locked.forEach(el => el.disabled = false);
-      showEditor(data.character, {notice:data.notice, identity:data.identity, avatarSource:data.avatarSource, generated:true, guided:mode === 'guided'}, brief);
+      showEditor(data.character, {notice:data.notice, identity:data.identity, portraitHint:data.portraitHint, avatarSource:data.avatarSource, generated:true, guided:mode === 'guided'}, brief);
     } catch (error) {
       if (dialog.open) status.textContent = signal.aborted ? '已停止，可以修改后再生成。' : error.message;
     } finally {
